@@ -40,4 +40,9 @@ Canva-style equal spacing (gap labels shown). Hold Cmd/Ctrl to drag without snap
 selection has Touch and Enclose modes (Alt inverts while dragging). Moving never changes z-order;
 use Front/Forward/Backward/Back.
 
-Layouts save as JSON (unit sets + placement + frame) and reload against the same PDF.
+**Projects.** Opening a PDF creates a project (`projects/<id>/` holds the PDF and `project.json`).
+Every tweak commits a step (a full layout snapshot) to the current **screen**; a page can have
+any number of screens, listed in the right sidebar with thumbnails. New screen starts another
+composition from the page's original layout; Duplicate copies the current one. Undo/redo
+(⌘Z / ⇧⌘Z) or click a step to jump there. Saves happen automatically; reopen projects from the
+list when nothing is loaded.
