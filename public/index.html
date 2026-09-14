@@ -13,7 +13,7 @@
         Open PDF
         <input type="file" id="pdfInput" accept="application/pdf" hidden />
       </label>
-      <span id="pdfName" class="pdf-name">No PDF loaded</span>
+      <span id="pdfName" class="pdf-name">No project open</span>
     </div>
 
     <div class="toolbar-group" id="pageNav" hidden>
@@ -54,12 +54,8 @@
     </div>
 
     <div class="toolbar-group toolbar-group-right">
-      <button id="resetLayout" title="Reset all elements back to their original page positions">Reset layout</button>
-      <button id="saveLayout" title="Save current arrangement to a .json file">Save layout</button>
-      <label class="file-btn secondary">
-        Load layout
-        <input type="file" id="layoutInput" accept="application/json" hidden />
-      </label>
+      <span id="saveState" class="save-state"></span>
+      <button id="resetLayout" title="Put this screen back to the page's original layout">Reset screen</button>
       <button id="exportPng" class="primary" title="Export the frame as a PNG">Export PNG</button>
     </div>
   </header>
@@ -109,9 +105,33 @@
         </div>
       </div>
       <div class="stage-footer">
-        <span id="stageStatus">Load a PDF to get started.</span>
+        <span id="stageStatus">Open a PDF to start a project.</span>
       </div>
     </section>
+
+    <aside id="projectPanel">
+      <section id="recentProjects">
+        <h2>Projects</h2>
+        <p class="hint">Opening a PDF starts a project. Every change you make is saved as a step of a screen, listed here.</p>
+        <div id="projectList"></div>
+      </section>
+      <section id="screensPanel" hidden>
+        <h2 id="projectTitle">Project</h2>
+        <div class="layer-actions">
+          <button id="btnNewScreen" title="Start another screen from this page's original layout">New screen</button>
+          <button id="btnDupScreen" disabled title="Copy the current screen">Duplicate</button>
+        </div>
+        <div id="screenList"></div>
+        <section id="stepsPanel" hidden>
+          <h3 id="stepsTitle">Steps</h3>
+          <div class="layer-actions">
+            <button id="btnUndo" disabled title="Undo (⌘Z)">Undo</button>
+            <button id="btnRedo" disabled title="Redo (⇧⌘Z)">Redo</button>
+          </div>
+          <div id="stepList"></div>
+        </section>
+      </section>
+    </aside>
   </main>
 
   <script type="module" src="app.js"></script>

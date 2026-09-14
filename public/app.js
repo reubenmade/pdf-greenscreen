@@ -17,6 +17,9 @@ const FRAME_PRESETS = {
 const state = {
   docId: null,
   docName: "",
+  project: null, // { id, name, pdfName, screens: [...], nextScreenNo }
+  activeScreenId: null, // screen receiving steps; null = fresh, unsaved layout
+  pageData: new Map(), // page number -> { units, tree, page } (analysis cache)
   pageNum: 1,
   numPages: 1,
   units: new Map(), // unit id -> unit (page-space geometry, y-down points)
@@ -53,9 +56,20 @@ const nextPageBtn = $("nextPage");
 const includeFullPageChk = $("includeFullPage");
 const bgColorInput = $("bgColor");
 const resetLayoutBtn = $("resetLayout");
-const saveLayoutBtn = $("saveLayout");
-const layoutInput = $("layoutInput");
 const exportPngBtn = $("exportPng");
+const saveStateEl = $("saveState");
+const recentProjectsEl = $("recentProjects");
+const projectListEl = $("projectList");
+const screensPanel = $("screensPanel");
+const projectTitleEl = $("projectTitle");
+const screenListEl = $("screenList");
+const stepsPanel = $("stepsPanel");
+const stepsTitleEl = $("stepsTitle");
+const stepListEl = $("stepList");
+const btnNewScreen = $("btnNewScreen");
+const btnDupScreen = $("btnDupScreen");
+const btnUndo = $("btnUndo");
+const btnRedo = $("btnRedo");
 const stage = $("stage");
 const stageOuter = $("stageOuter");
 const stageWrap = $("stageWrap");
@@ -139,6 +153,7 @@ frameSizeSelect.addEventListener("change", () => {
   f.x = cx - f.w / 2;
   applyFrameStyle();
   rerenderForExport();
+  commit(`Frame ${state.outputW}×${state.outputH}`);
 });
 
 selectModeSelect.addEventListener("change", () => {
@@ -166,34 +181,109 @@ async function api(path, opts) {
   return res;
 }
 
-async function fetchRender(unitIds, scale) {
+// Rendered bitmaps are cached per (page, unit set, scale) so stepping through
+// history or switching screens doesn't refetch what's already been drawn.
+const renderCache = new Map();
+
+function fetchRender(unitIds, scale) {
   const units = unitIds === "all" ? "all" : [...unitIds].sort((a, b) => a - b).join(",");
-  const res = await api(`/api/doc/${state.docId}/page/${state.pageNum - 1}/render.png?units=${units}&scale=${scale}`);
-  const bbox = res.headers.get("X-BBox").split(",").map(Number);
-  const blob = await res.blob();
-  const img = await createImageBitmap(blob);
-  return { img, bbox: { x0: bbox[0], y0: bbox[1], x1: bbox[2], y1: bbox[3] }, url: URL.createObjectURL(blob) };
+  const key = `${state.docId}|${state.pageNum}|${units}|${scale}`;
+  if (!renderCache.has(key)) {
+    const p = (async () => {
+      const res = await api(`/api/doc/${state.docId}/page/${state.pageNum - 1}/render.png?units=${units}&scale=${scale}`);
+      const bbox = res.headers.get("X-BBox").split(",").map(Number);
+      const blob = await res.blob();
+      const img = await createImageBitmap(blob);
+      return { img, bbox: { x0: bbox[0], y0: bbox[1], x1: bbox[2], y1: bbox[3] }, url: URL.createObjectURL(blob) };
+    })();
+    p.catch(() => renderCache.delete(key));
+    renderCache.set(key, p);
+  }
+  return renderCache.get(key);
 }
 
 // ---------- PDF loading ----------
 pdfInput.addEventListener("change", async (e) => {
   const file = e.target.files[0];
+  pdfInput.value = "";
   if (!file) return;
-  pdfNameEl.textContent = file.name;
-  stageStatus.textContent = "Opening PDF...";
+  stageStatus.textContent = "Creating project...";
   try {
-    const res = await api("/api/open", { method: "POST", body: await file.arrayBuffer(), headers: { "X-Filename": file.name, "Content-Type": "application/pdf" } });
-    const info = await res.json();
-    state.docId = info.docId;
-    state.docName = info.name;
-    state.numPages = info.pages.length;
-    state.pageNum = 1;
-    pageNav.hidden = false;
-    await loadPage(1);
+    await flushSave();
+    const res = await api("/api/projects", { method: "POST", body: await file.arrayBuffer(), headers: { "X-Filename": file.name, "Content-Type": "application/pdf" } });
+    await openProject(await res.json());
   } catch (err) {
     stageStatus.textContent = `Could not open PDF: ${err.message}. Is the Python server running (npm start)?`;
   }
 });
+
+async function openProject(info) {
+  state.project = info.project;
+  state.docId = info.docId;
+  state.docName = info.project.pdfName;
+  state.numPages = info.pages.length;
+  state.pageData.clear();
+  state.activeScreenId = null;
+  pdfNameEl.textContent = info.project.name;
+  pageNav.hidden = false;
+  recentProjectsEl.hidden = true;
+  screensPanel.hidden = false;
+  projectTitleEl.textContent = info.project.name;
+  const screens = state.project.screens;
+  if (screens.length) {
+    const last = [...screens].sort((a, b) => b.updatedAt - a.updatedAt)[0];
+    await loadPage(last.page, last.id);
+  } else {
+    await loadPage(1);
+  }
+}
+
+async function loadRecentProjects() {
+  try {
+    const res = await api("/api/projects");
+    const { projects } = await res.json();
+    projectListEl.innerHTML = "";
+    if (!projects.length) {
+      const p = document.createElement("p");
+      p.className = "hint";
+      p.textContent = "No projects yet.";
+      projectListEl.appendChild(p);
+    }
+    for (const pr of projects) {
+      const row = document.createElement("div");
+      row.className = "project-row";
+      const meta = document.createElement("div");
+      meta.className = "meta";
+      const name = document.createElement("div");
+      name.className = "name";
+      name.textContent = pr.name;
+      const sub = document.createElement("div");
+      sub.className = "sub";
+      sub.textContent = `${pr.screenCount} screen${pr.screenCount === 1 ? "" : "s"} · ${new Date((pr.updatedAt || pr.createdAt) * 1000).toLocaleString()}`;
+      meta.append(name, sub);
+      const del = document.createElement("button");
+      del.className = "del";
+      del.textContent = "×";
+      del.title = "Delete project";
+      del.addEventListener("click", async (e) => {
+        e.stopPropagation();
+        if (!confirm(`Delete project "${pr.name}" and all its screens?`)) return;
+        await api(`/api/projects/${pr.id}`, { method: "DELETE" });
+        loadRecentProjects();
+      });
+      row.append(meta, del);
+      row.addEventListener("click", async () => {
+        stageStatus.textContent = "Opening project...";
+        const r = await api(`/api/projects/${pr.id}`);
+        await openProject(await r.json());
+      });
+      projectListEl.appendChild(row);
+    }
+  } catch (err) {
+    projectListEl.textContent = `Server not reachable: ${err.message}`;
+  }
+}
+loadRecentProjects();
 
 prevPageBtn.addEventListener("click", () => {
   if (state.pageNum > 1) confirmSwitchPage(state.pageNum - 1);
@@ -202,12 +292,8 @@ nextPageBtn.addEventListener("click", () => {
   if (state.pageNum < state.numPages) confirmSwitchPage(state.pageNum + 1);
 });
 
-function isDirty() {
-  return state.elements.some((el) => el.frame.ox !== el.orig.ox || el.frame.oy !== el.orig.oy || el.frame.sx !== el.orig.sx || el.frame.sy !== el.orig.sy || !el.visible || el.edited);
-}
-
+// Every tweak is already committed to a screen, so switching pages loses nothing.
 function confirmSwitchPage(newPageNum) {
-  if (isDirty() && !confirm("Switching pages will discard the current arrangement unless you saved it. Continue?")) return;
   loadPage(newPageNum);
 }
 
@@ -216,11 +302,13 @@ includeFullPageChk.addEventListener("change", () => {
   if (includeFullPageChk.checked) addFullPageLayer();
   else removeFullPageLayer();
   renderLayerList();
+  commit(includeFullPageChk.checked ? "Add full page layer" : "Remove full page layer");
 });
 
 bgColorInput.addEventListener("input", () => {
   cropBg.style.background = bgColorInput.value;
 });
+bgColorInput.addEventListener("change", () => commit(`Background ${bgColorInput.value}`));
 
 cropWindowHandle.addEventListener("pointerdown", (evt) => {
   evt.stopPropagation();
@@ -236,6 +324,7 @@ cropWindowHandle.addEventListener("pointerdown", (evt) => {
   function onUp() {
     window.removeEventListener("pointermove", onMove);
     window.removeEventListener("pointerup", onUp);
+    if (state.frame.x !== f0.x || state.frame.y !== f0.y) commit("Move frame");
   }
   window.addEventListener("pointermove", onMove);
   window.addEventListener("pointerup", onUp);
@@ -259,6 +348,7 @@ cropResizeHandle.addEventListener("pointerdown", (evt) => {
     window.removeEventListener("pointermove", onMove);
     window.removeEventListener("pointerup", onUp);
     rerenderForExport();
+    if (state.frame.h !== f0.h) commit("Scale frame");
   }
   window.addEventListener("pointermove", onMove);
   window.addEventListener("pointerup", onUp);
@@ -270,7 +360,18 @@ function rerenderForExport() {
 }
 
 let loadSeq = 0;
-async function loadPage(pageNum) {
+async function pageAnalysis(pageNum) {
+  if (!state.pageData.has(pageNum)) {
+    const res = await api(`/api/doc/${state.docId}/page/${pageNum - 1}/analysis`);
+    state.pageData.set(pageNum, await res.json());
+  }
+  return state.pageData.get(pageNum);
+}
+
+// Show a page. With `screenId`, open that screen at its current step; without
+// it, open the page's most recently edited screen, or a fresh layout if it
+// has none yet (a screen gets created on the first tweak).
+async function loadPage(pageNum, screenId = null) {
   const seq = ++loadSeq; // a newer load supersedes this one at every await
   state.pageNum = pageNum;
   pageIndicator.textContent = `Page ${pageNum} / ${state.numPages}`;
@@ -279,26 +380,44 @@ async function loadPage(pageNum) {
   stageStatus.textContent = "Analysing page...";
   clearElements();
 
-  const res = await api(`/api/doc/${state.docId}/page/${pageNum - 1}/analysis`);
-  const data = await res.json();
+  const data = await pageAnalysis(pageNum);
   if (seq !== loadSeq) return;
   state.units = new Map(data.units.map((u) => [u.id, u]));
   state.tree = data.tree;
   state.pageW = data.page.width;
   state.pageH = data.page.height;
   applyStageSize();
-  resetFrame();
 
-  // One element per top-level node of the proposed tree, placed at 1:1 on the page.
+  let screen = null;
+  if (screenId) screen = screenById(screenId);
+  else if (state.project) {
+    const mine = state.project.screens.filter((sc) => sc.page === pageNum);
+    if (mine.length) screen = mine.sort((a, b) => b.updatedAt - a.updatedAt)[0];
+  }
+  state.activeScreenId = screen ? screen.id : null;
+
+  if (screen) {
+    await applySnapshot(screen.steps[screen.cursor].snap, seq);
+  } else {
+    await freshLayout(seq);
+  }
+  if (seq !== loadSeq) return;
+  renderProjectPanel();
+  stageStatus.textContent = `Page ${pageNum}: ${state.elements.length} objects. Click to select, drag to move.`;
+}
+
+// The page's proposed objects at 1:1, frame at page height, nothing tweaked.
+async function freshLayout(seq) {
+  clearElements();
+  resetFrame();
   const frame = { ox: 0, oy: 0, sx: 1, sy: 1 };
   state.nextZ = 1;
-  const created = data.tree.map((node) => createElement(node, frame, state.nextZ++));
+  const created = state.tree.map((node) => createElement(node, frame, state.nextZ++));
   stageStatus.textContent = `Rendering ${created.length} elements...`;
   await Promise.all(created.map((el) => renderElement(el)));
-  if (seq !== loadSeq) return;
+  if (seq !== undefined && seq !== loadSeq) return;
   if (includeFullPageChk.checked) addFullPageLayer();
-  renderLayerList();
-  stageStatus.textContent = `Page ${pageNum}: ${state.elements.length} objects. Click to select, drag to move.`;
+  refreshSelectionUI();
 }
 
 // ---------- tree helpers ----------
@@ -433,7 +552,6 @@ async function renderElement(el, force = false) {
   try {
     const { img, bbox, url } = await fetchRender(which, scale);
     if (token !== el.renderToken) return; // superseded
-    if (el.imgUrl) URL.revokeObjectURL(el.imgUrl);
     el.img = img;
     el.imgUrl = url;
     el.imgEl.src = url;
@@ -453,7 +571,6 @@ function refreshThumb(el) {
 
 function removeElement(el) {
   el.dom.remove();
-  if (el.imgUrl) URL.revokeObjectURL(el.imgUrl);
   state.elements = state.elements.filter((e) => e !== el);
   state.selectedIds.delete(el.id);
   if (state.fullPageEl === el) state.fullPageEl = null;
@@ -503,6 +620,7 @@ async function splitOut(el, node) {
   else jobs.push(renderElement(el, true));
   await Promise.all(jobs);
   refreshSelectionUI();
+  commit(`Split off "${node.label}"`);
 }
 
 async function mergeInto(target, unitId) {
@@ -524,6 +642,7 @@ async function mergeInto(target, unitId) {
   else jobs.push(renderElement(source, true));
   await Promise.all(jobs);
   refreshSelectionUI();
+  commit(`Add "${leaf.label}" to "${target.label}"`);
 }
 
 function findLeaf(node, unitId) {
@@ -551,6 +670,7 @@ async function mergeSelected() {
   state.selectedIds = new Set([target.id]);
   await renderElement(target, true);
   refreshSelectionUI();
+  commit(`Merge ${sel.length} objects`);
 }
 
 async function splitSelected() {
@@ -572,6 +692,7 @@ async function splitSelected() {
   newIds.forEach((id) => state.selectedIds.add(id));
   await Promise.all(jobs);
   refreshSelectionUI();
+  commit(`Split ${sel.map((e) => `"${e.label}"`).join(", ")}`);
 }
 
 btnGroup.addEventListener("click", mergeSelected);
@@ -839,6 +960,7 @@ groupResizeHandle.addEventListener("pointerdown", (evt) => {
     window.removeEventListener("pointermove", onMove);
     window.removeEventListener("pointerup", onUp);
     sel.forEach((el) => renderElement(el));
+    commit(`Resize ${sel.length} objects`);
   }
   window.addEventListener("pointermove", onMove);
   window.addEventListener("pointerup", onUp);
@@ -852,6 +974,7 @@ function bringToFront(el) {
 btnFront.addEventListener("click", () => {
   getSelected().sort((a, b) => a.z - b.z).forEach(bringToFront);
   renderLayerList();
+  commit("Bring to front");
 });
 btnBack.addEventListener("click", () => {
   const sel = getSelected().sort((a, b) => b.z - a.z);
@@ -862,6 +985,7 @@ btnBack.addEventListener("click", () => {
     applyElementStyle(el);
   });
   renderLayerList();
+  commit("Send to back");
 });
 btnForward.addEventListener("click", () => {
   if (state.selectedIds.size !== 1) return;
@@ -872,6 +996,7 @@ btnForward.addEventListener("click", () => {
   applyElementStyle(el);
   applyElementStyle(higher);
   renderLayerList();
+  commit("Bring forward");
 });
 btnBackward.addEventListener("click", () => {
   if (state.selectedIds.size !== 1) return;
@@ -882,6 +1007,7 @@ btnBackward.addEventListener("click", () => {
   applyElementStyle(el);
   applyElementStyle(lower);
   renderLayerList();
+  commit("Send backward");
 });
 
 // ---------- snapping, alignment guides, spacing hints ----------
@@ -1147,6 +1273,7 @@ function beginDrag(evt, el) {
     window.removeEventListener("pointermove", onMove);
     window.removeEventListener("pointerup", onUp);
     renderLayerList();
+    if (moved) commit(moving.length === 1 ? `Move "${moving[0].label}"` : `Move ${moving.length} objects`);
   }
   window.addEventListener("pointermove", onMove);
   window.addEventListener("pointerup", onUp);
@@ -1213,6 +1340,7 @@ function attachResizeHandlers(el) {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
       renderElement(el); // re-render crisp at the new scale
+      commit(`Resize "${el.label}"`);
     }
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
@@ -1220,8 +1348,15 @@ function attachResizeHandlers(el) {
 }
 
 // keyboard: delete/hide + nudge
+let nudgeTimer = 0;
 window.addEventListener("keydown", (evt) => {
   if (document.activeElement && ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) return;
+  if ((evt.metaKey || evt.ctrlKey) && evt.key.toLowerCase() === "z") {
+    evt.preventDefault();
+    if (evt.shiftKey) redo();
+    else undo();
+    return;
+  }
   const selected = getSelected();
   if (!selected.length) return;
   if (evt.key === "Delete" || evt.key === "Backspace") {
@@ -1232,6 +1367,7 @@ window.addEventListener("keydown", (evt) => {
     });
     state.selectedIds.clear();
     refreshSelectionUI();
+    commit(selected.length === 1 ? `Hide "${selected[0].label}"` : `Hide ${selected.length} objects`);
     return;
   }
   if (evt.key === "Escape") {
@@ -1252,6 +1388,8 @@ window.addEventListener("keydown", (evt) => {
     applyElementStyle(el);
   });
   updateGroupOverlay();
+  clearTimeout(nudgeTimer);
+  nudgeTimer = setTimeout(() => commit("Nudge"), 400);
 });
 
 // ---------- layer panel ----------
@@ -1286,6 +1424,7 @@ function renderLayerList() {
       el.visible = !el.visible;
       applyElementStyle(el);
       renderLayerList();
+      commit(`${el.visible ? "Show" : "Hide"} "${el.label}"`);
     });
     row.appendChild(eye);
 
@@ -1299,79 +1438,52 @@ function renderLayerList() {
   }
 }
 
-// ---------- reset / save / load ----------
-resetLayoutBtn.addEventListener("click", () => {
-  if (!state.docId) return;
-  if (!confirm("Reset the page: all objects back to their original positions and groupings?")) return;
-  loadPage(state.pageNum);
-});
+// ---------- project: screens and steps ----------
+// A screen is one composition built from a page. Every tweak appends a step
+// (a full snapshot of the layout) so any point can be revisited; a new tweak
+// after undoing discards the redo tail. Screens live in the project on the
+// server, saved shortly after each change.
 
-saveLayoutBtn.addEventListener("click", () => {
-  if (!state.elements.length) return;
-  const data = {
-    version: 3,
-    docName: state.docName,
+function screenById(id) {
+  return state.project ? state.project.screens.find((sc) => sc.id === id) : null;
+}
+
+function activeScreen() {
+  return screenById(state.activeScreenId);
+}
+
+function snapshot() {
+  return {
     page: state.pageNum,
     bgColor: bgColorInput.value,
     outputW: state.outputW,
     outputH: state.outputH,
-    frame: state.frame,
+    frame: { ...state.frame },
     elements: state.elements.map((el) => ({
       kind: el.kind,
       label: el.label,
-      node: el.node,
-      frame: el.frame,
+      node: cloneNode(el.node),
+      frame: { ...el.frame },
       z: el.z,
       visible: el.visible,
     })),
   };
-  const blob = new Blob([JSON.stringify(data)], { type: "application/json" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `layout-page${state.pageNum}.json`;
-  a.click();
-  URL.revokeObjectURL(url);
-});
+}
 
-layoutInput.addEventListener("change", async (e) => {
-  const file = e.target.files[0];
-  layoutInput.value = "";
-  if (!file) return;
-  const data = JSON.parse(await file.text());
-  if (data.version !== 2 && data.version !== 3) {
-    alert("This layout file is from the old editor and can't be loaded here.");
-    return;
-  }
-  if (!state.docId) {
-    alert("Open the PDF first, then load the layout.");
-    return;
-  }
-  if (data.docName && data.docName !== state.docName && !confirm(`This layout was saved for "${data.docName}". Load it anyway?`)) return;
-  if (data.page !== state.pageNum) await loadPage(data.page);
+async function applySnapshot(snap, seq) {
   clearElements();
-  bgColorInput.value = data.bgColor || "#ffffff";
+  bgColorInput.value = snap.bgColor || "#ffffff";
   cropBg.style.background = bgColorInput.value;
-  if (data.outputW && data.outputH) {
-    state.outputW = data.outputW;
-    state.outputH = data.outputH;
-    const match = Object.entries(FRAME_PRESETS).find(([, p]) => p.w === data.outputW && p.h === data.outputH);
-    if (match) frameSizeSelect.value = match[0];
-  }
-  applyStageSize();
-  if (data.frame) {
-    state.frame = { ...data.frame };
-    applyFrameStyle();
-  } else resetFrame();
+  state.outputW = snap.outputW;
+  state.outputH = snap.outputH;
+  const match = Object.entries(FRAME_PRESETS).find(([, p]) => p.w === snap.outputW && p.h === snap.outputH);
+  if (match) frameSizeSelect.value = match[0];
+  state.frame = { ...snap.frame };
+  applyFrameStyle();
   const jobs = [];
-  for (const spec of data.elements) {
-    const frame = { ...spec.frame };
-    if (data.version === 2) {
-      // v2 placed the page on a 480px pasteboard margin.
-      frame.ox -= 480;
-      frame.oy -= 480;
-    }
-    const el = createElement(spec.node, frame, spec.z, { kind: spec.kind });
+  state.nextZ = 1;
+  for (const spec of snap.elements) {
+    const el = createElement(cloneNode(spec.node), spec.frame, spec.z, { kind: spec.kind });
     el.label = spec.label;
     el.visible = spec.visible;
     if (spec.kind === "page") {
@@ -1383,9 +1495,256 @@ layoutInput.addEventListener("change", async (e) => {
   }
   includeFullPageChk.checked = !!state.fullPageEl;
   await Promise.all(jobs);
+  if (seq !== undefined && seq !== loadSeq) return;
   refreshSelectionUI();
-  stageStatus.textContent = `Loaded saved layout (${state.elements.length} objects).`;
+}
+
+function commit(label) {
+  if (!state.project) return;
+  let screen = activeScreen();
+  const now = Date.now() / 1000;
+  if (!screen) {
+    screen = {
+      id: `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`,
+      name: `Screen ${state.project.nextScreenNo++}`,
+      page: state.pageNum,
+      createdAt: now,
+      updatedAt: now,
+      steps: [],
+      cursor: -1,
+      thumb: null,
+    };
+    state.project.screens.push(screen);
+    state.activeScreenId = screen.id;
+  }
+  screen.steps.length = screen.cursor + 1; // drop any redo tail
+  screen.steps.push({ label, at: now, snap: snapshot() });
+  screen.cursor = screen.steps.length - 1;
+  screen.updatedAt = now;
+  scheduleSave();
+  renderProjectPanel();
+  scheduleThumb(screen);
+}
+
+async function gotoStep(screen, index) {
+  if (index < 0 || index >= screen.steps.length) return;
+  screen.cursor = index;
+  screen.updatedAt = Date.now() / 1000;
+  const seq = ++loadSeq;
+  if (screen.page !== state.pageNum || state.activeScreenId !== screen.id) {
+    await loadPage(screen.page, screen.id);
+    return;
+  }
+  await applySnapshot(screen.steps[index].snap, seq);
+  scheduleSave();
+  renderProjectPanel();
+  scheduleThumb(screen);
+}
+
+function undo() {
+  const sc = activeScreen();
+  if (sc && sc.cursor > 0) gotoStep(sc, sc.cursor - 1);
+}
+function redo() {
+  const sc = activeScreen();
+  if (sc && sc.cursor < sc.steps.length - 1) gotoStep(sc, sc.cursor + 1);
+}
+btnUndo.addEventListener("click", undo);
+btnRedo.addEventListener("click", redo);
+
+let saveTimer = 0;
+let savePending = false;
+function scheduleSave() {
+  savePending = true;
+  saveStateEl.textContent = "Unsaved";
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(flushSave, 600);
+}
+async function flushSave() {
+  clearTimeout(saveTimer);
+  if (!savePending || !state.project) return;
+  savePending = false;
+  saveStateEl.textContent = "Saving…";
+  try {
+    await api(`/api/projects/${state.project.id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(state.project) });
+    saveStateEl.textContent = "Saved";
+  } catch (err) {
+    savePending = true;
+    saveStateEl.textContent = "Save failed";
+    console.error("save failed", err);
+  }
+}
+window.addEventListener("beforeunload", () => {
+  if (savePending && state.project) {
+    navigator.sendBeacon && fetch(`/api/projects/${state.project.id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(state.project), keepalive: true });
+  }
 });
+
+// Small preview of the frame for the screen list, drawn from the live elements.
+let thumbTimer = 0;
+function makeThumb(screen) {
+  if (state.activeScreenId !== screen.id) return;
+  const h = 120;
+  const w = Math.round((h * state.outputW) / state.outputH);
+  screen.thumb = renderFrame(w, h).toDataURL("image/jpeg", 0.7);
+}
+function scheduleThumb(screen) {
+  makeThumb(screen); // immediate, so a quick page switch still leaves one behind
+  clearTimeout(thumbTimer);
+  thumbTimer = setTimeout(() => {
+    // ...and again once any pending re-renders have landed.
+    makeThumb(screen);
+    renderProjectPanel();
+    scheduleSave();
+  }, 800);
+}
+
+function renderFrame(w, h) {
+  const out = document.createElement("canvas");
+  out.width = w;
+  out.height = h;
+  const ctx = out.getContext("2d");
+  ctx.fillStyle = bgColorInput.value;
+  ctx.fillRect(0, 0, w, h);
+  ctx.imageSmoothingQuality = "high";
+  const k = w / state.frame.w;
+  const f = state.frame;
+  const visible = state.elements.filter((el) => el.visible && el.img).sort((a, b) => a.z - b.z);
+  for (const el of visible) {
+    const r = elementRect(el);
+    ctx.drawImage(el.img, (r.x - f.x) * k, (r.y - f.y) * k, r.w * k, r.h * k);
+  }
+  return out;
+}
+
+btnNewScreen.addEventListener("click", async () => {
+  if (!state.project) return;
+  await flushSave();
+  state.activeScreenId = null;
+  await freshLayout();
+  renderProjectPanel();
+  stageStatus.textContent = `Page ${state.pageNum}: fresh layout. Your first change starts a new screen.`;
+});
+
+btnDupScreen.addEventListener("click", () => {
+  const sc = activeScreen();
+  if (!sc) return;
+  const now = Date.now() / 1000;
+  const copy = {
+    id: `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`,
+    name: `${sc.name} copy`,
+    page: sc.page,
+    createdAt: now,
+    updatedAt: now,
+    steps: [{ label: `Duplicated from ${sc.name}`, at: now, snap: snapshot() }],
+    cursor: 0,
+    thumb: sc.thumb,
+  };
+  state.project.screens.push(copy);
+  state.activeScreenId = copy.id;
+  scheduleSave();
+  renderProjectPanel();
+});
+
+resetLayoutBtn.addEventListener("click", async () => {
+  if (!state.docId) return;
+  await freshLayout();
+  if (activeScreen()) commit("Reset to page layout");
+});
+
+function renderProjectPanel() {
+  if (!state.project) return;
+  const sc = activeScreen();
+  btnDupScreen.disabled = !sc;
+  screenListEl.innerHTML = "";
+  const byPage = new Map();
+  for (const s of state.project.screens) {
+    if (!byPage.has(s.page)) byPage.set(s.page, []);
+    byPage.get(s.page).push(s);
+  }
+  if (!state.project.screens.length) {
+    const p = document.createElement("p");
+    p.className = "hint";
+    p.textContent = "No screens yet. Move, resize or regroup something and a screen appears here.";
+    screenListEl.appendChild(p);
+  }
+  for (const page of [...byPage.keys()].sort((a, b) => a - b)) {
+    const head = document.createElement("div");
+    head.className = "page-heading";
+    head.textContent = `Page ${page}`;
+    screenListEl.appendChild(head);
+    for (const s of byPage.get(page).sort((a, b) => a.createdAt - b.createdAt)) {
+      const row = document.createElement("div");
+      row.className = "screen-row";
+      if (s.id === state.activeScreenId) row.classList.add("active");
+      const shot = document.createElement("img");
+      shot.className = "shot";
+      const snap = s.steps[s.cursor] && s.steps[s.cursor].snap;
+      if (snap && snap.outputW > snap.outputH) shot.classList.add("landscape");
+      if (s.thumb) shot.src = s.thumb;
+      const meta = document.createElement("div");
+      meta.className = "meta";
+      const name = document.createElement("div");
+      name.className = "name";
+      name.textContent = s.name;
+      name.title = "Double-click to rename";
+      const sub = document.createElement("div");
+      sub.className = "sub";
+      sub.textContent = `${s.steps.length} step${s.steps.length === 1 ? "" : "s"}${s.cursor < s.steps.length - 1 ? ` (at ${s.cursor + 1})` : ""}`;
+      meta.append(name, sub);
+      const del = document.createElement("button");
+      del.className = "del";
+      del.textContent = "×";
+      del.title = "Delete screen";
+      del.addEventListener("click", async (e) => {
+        e.stopPropagation();
+        if (!confirm(`Delete "${s.name}"?`)) return;
+        state.project.screens = state.project.screens.filter((x) => x !== s);
+        if (state.activeScreenId === s.id) {
+          state.activeScreenId = null;
+          await freshLayout();
+        }
+        scheduleSave();
+        renderProjectPanel();
+      });
+      row.append(shot, meta, del);
+      row.addEventListener("click", async () => {
+        if (s.id === state.activeScreenId) return;
+        await flushSave();
+        await loadPage(s.page, s.id);
+      });
+      row.addEventListener("dblclick", (e) => {
+        e.stopPropagation();
+        const n = prompt("Screen name", s.name);
+        if (n && n.trim()) {
+          s.name = n.trim();
+          scheduleSave();
+          renderProjectPanel();
+        }
+      });
+      screenListEl.appendChild(row);
+    }
+  }
+
+  // Steps of the active screen, newest last; click any to jump there.
+  stepsPanel.hidden = !sc;
+  if (sc) {
+    stepsTitleEl.textContent = `${sc.name} · steps`;
+    btnUndo.disabled = sc.cursor <= 0;
+    btnRedo.disabled = sc.cursor >= sc.steps.length - 1;
+    stepListEl.innerHTML = "";
+    sc.steps.forEach((st, i) => {
+      const row = document.createElement("div");
+      row.className = "step-row";
+      if (i === sc.cursor) row.classList.add("current");
+      if (i > sc.cursor) row.classList.add("future");
+      row.textContent = `${i + 1}. ${st.label}`;
+      row.addEventListener("click", () => gotoStep(sc, i));
+      stepListEl.appendChild(row);
+    });
+    stepListEl.scrollTop = stepListEl.scrollHeight;
+  }
+}
 
 // ---------- export ----------
 exportPngBtn.addEventListener("click", () => {
@@ -1393,25 +1752,14 @@ exportPngBtn.addEventListener("click", () => {
     alert("Load a PDF first.");
     return;
   }
-  const out = document.createElement("canvas");
-  out.width = state.outputW;
-  out.height = state.outputH;
-  const ctx = out.getContext("2d");
-  ctx.fillStyle = bgColorInput.value;
-  ctx.fillRect(0, 0, state.outputW, state.outputH);
-  ctx.imageSmoothingQuality = "high";
-  const k = exportScale();
-  const f = state.frame;
-  const visible = state.elements.filter((el) => el.visible && el.img).sort((a, b) => a.z - b.z);
-  for (const el of visible) {
-    const r = elementRect(el);
-    ctx.drawImage(el.img, (r.x - f.x) * k, (r.y - f.y) * k, r.w * k, r.h * k);
-  }
+  const out = renderFrame(state.outputW, state.outputH);
+  const sc = activeScreen();
+  const base = `${state.project ? state.project.name : "background"} - page ${state.pageNum}${sc ? " - " + sc.name : ""}`;
   out.toBlob((blob) => {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `background-page${state.pageNum}.png`;
+    a.download = `${base.replace(/[\\/:*?"<>|]+/g, "_")}.png`;
     a.click();
     URL.revokeObjectURL(url);
   }, "image/png");

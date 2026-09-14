@@ -126,7 +126,7 @@ input[type="color"] {
   height: calc(100vh - 49px);
 }
 
-#layers {
+#layers, #projectPanel {
   width: 300px;
   display: flex;
   flex-direction: column;
@@ -138,7 +138,13 @@ input[type="color"] {
   padding: 12px;
 }
 
-#layers h2 {
+#projectPanel {
+  width: 270px;
+  border-right: 0;
+  border-left: 1px solid #ddd;
+}
+
+#layers h2, #projectPanel h2 {
   font-size: 13px;
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -146,7 +152,7 @@ input[type="color"] {
   margin: 0 0 6px;
 }
 
-#layers .hint {
+#layers .hint, #projectPanel .hint {
   font-size: 11.5px;
   color: #888;
   line-height: 1.4;
@@ -377,7 +383,7 @@ input[type="color"] {
 }
 
 /* ---------- selection panel ---------- */
-#layers h3 {
+#layers h3, #projectPanel h3 {
   font-size: 11.5px;
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -519,3 +525,98 @@ input[type="color"] {
   border-radius: 3px;
   white-space: nowrap;
 }
+
+/* ---------- project panel ---------- */
+.save-state {
+  font-size: 11.5px;
+  color: #9a9;
+  min-width: 52px;
+  text-align: right;
+}
+
+.project-row, .screen-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px;
+  border-radius: 6px;
+  cursor: pointer;
+  border: 1px solid transparent;
+}
+
+.project-row:hover, .screen-row:hover {
+  background: #f0f1f3;
+}
+
+.screen-row.active {
+  background: #e6f0ff;
+  border-color: #7fb0ff;
+}
+
+.screen-row .shot {
+  width: 34px;
+  height: 60px;
+  object-fit: cover;
+  background: #eee;
+  border: 1px solid #ddd;
+  border-radius: 3px;
+  flex-shrink: 0;
+}
+
+.screen-row .shot.landscape {
+  width: 60px;
+  height: 34px;
+}
+
+.screen-row .meta, .project-row .meta {
+  flex: 1;
+  min-width: 0;
+}
+
+.screen-row .name, .project-row .name {
+  font-size: 12.5px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.screen-row .sub, .project-row .sub {
+  font-size: 11px;
+  color: #888;
+}
+
+.screen-row .del {
+  background: none;
+  border: none;
+  color: #aaa;
+  font-size: 14px;
+  padding: 2px 4px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.screen-row .del:hover { color: #c33; }
+
+.page-heading {
+  font-size: 11px;
+  color: #888;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin: 10px 0 2px;
+}
+
+.step-row {
+  font-size: 12px;
+  padding: 3px 6px;
+  border-radius: 4px;
+  cursor: pointer;
+  color: #333;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.step-row:hover { background: #f0f1f3; }
+.step-row.current { background: #e6f0ff; font-weight: 600; }
+.step-row.future { color: #aaa; }
