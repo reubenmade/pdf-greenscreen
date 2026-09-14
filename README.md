@@ -31,4 +31,13 @@ selection panel lists the element's members as a checklist; untick a part to spl
 nearby part to pull it in. Merge/Split do the same for whole elements. Elements re-render at
 the scale they're displayed at, so enlarged objects stay sharp.
 
-Layouts save as JSON (unit sets + placement) and reload against the same PDF.
+The stage is the page itself. The export frame (always drawn on top, outside dimmed) starts at
+full page height and can be moved by its label or scaled from its corner; export maps the frame
+region to 1080×1920 and elements re-render at the resolution that needs.
+
+Dragging snaps to the frame/page edges and centres, other elements' edges and centres, and
+Canva-style equal spacing (gap labels shown). Hold Cmd/Ctrl to drag without snapping. Rubber-band
+selection has Touch and Enclose modes (Alt inverts while dragging). Moving never changes z-order;
+use Front/Forward/Backward/Back.
+
+Layouts save as JSON (unit sets + placement + frame) and reload against the same PDF.

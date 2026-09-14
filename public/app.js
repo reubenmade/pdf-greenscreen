@@ -6,11 +6,7 @@
 // render each element's unit set on transparency; regrouping is just moving units
 // between sets and re-rendering, so nothing is ever cropped or hole-punched.
 
-const BASE_SCALE = 2; // rendered px per PDF point at 1:1
-
-// A "pasteboard" margin around the export window so elements can be staged
-// outside it; only what's inside the window is included in the exported PNG.
-const PASTEBOARD_MARGIN = 480;
+const BASE_SCALE = 2; // minimum rendered px per PDF point at 1:1 on stage
 
 const FRAME_PRESETS = {
   "1080x1920": { w: 1080, h: 1920, label: "1080 × 1920 (Vertical 9:16)" },
@@ -31,19 +27,19 @@ const state = {
   nextZ: 1,
   fullPageEl: null,
   hoverId: null,
+  // Export size in pixels...
   outputW: FRAME_PRESETS["1080x1920"].w,
   outputH: FRAME_PRESETS["1080x1920"].h,
-  pageW: FRAME_PRESETS["1080x1920"].w,
-  pageH: FRAME_PRESETS["1080x1920"].h,
-  windowX: PASTEBOARD_MARGIN,
-  windowY: PASTEBOARD_MARGIN,
+  // ...and the region of the stage (in stage px = PDF points) that gets scaled
+  // into it. The stage is exactly the page; the frame is cropped within it.
+  frame: { x: 0, y: 0, w: 607.5, h: 1080 },
+  pageW: 1920,
+  pageH: 1080,
+  selectMode: "touch",
 };
 
-function workspaceW() {
-  return Math.max(state.pageW, state.outputW) + PASTEBOARD_MARGIN * 2;
-}
-function workspaceH() {
-  return Math.max(state.pageH, state.outputH) + PASTEBOARD_MARGIN * 2;
+function exportScale() {
+  return state.outputW / state.frame.w;
 }
 
 // ---------- DOM refs ----------
@@ -66,9 +62,12 @@ const stageWrap = $("stageWrap");
 const stageStatus = $("stageStatus");
 const selectionBox = $("selectionBox");
 const layerListEl = $("layerList");
-const cropWindow = $("cropWindow");
+const cropBg = $("cropBg");
+const cropFrame = $("cropFrame");
 const cropWindowHandle = $("cropWindowHandle");
+const cropResizeHandle = $("cropResizeHandle");
 const frameSizeSelect = $("frameSize");
+const selectModeSelect = $("selectMode");
 const groupBox = $("groupBox");
 const groupResizeHandle = $("groupResizeHandle");
 const unitHighlight = $("unitHighlight");
@@ -93,32 +92,72 @@ for (const [value, preset] of Object.entries(FRAME_PRESETS)) {
 frameSizeSelect.value = `${state.outputW}x${state.outputH}`;
 
 function updateFrameLabels() {
-  const label = `${state.outputW}×${state.outputH}`;
-  cropWindowHandle.textContent = `Export frame (${label}) — drag to reposition`;
-  exportPngBtn.title = `Export the ${label} frame as a PNG`;
+  const pct = Math.round((state.frame.h / state.pageH) * 100);
+  cropWindowHandle.textContent = `Export frame ${state.outputW}×${state.outputH} · ${pct}% of page height — drag to move`;
+  exportPngBtn.title = `Export the frame as a ${state.outputW}×${state.outputH} PNG`;
 }
 
-function applyFrameSize() {
-  cropWindow.style.width = `${state.outputW}px`;
-  cropWindow.style.height = `${state.outputH}px`;
-  stage.style.width = `${workspaceW()}px`;
-  stage.style.height = `${workspaceH()}px`;
-  state.windowX = Math.min(state.windowX, workspaceW() - state.outputW);
-  state.windowY = Math.min(state.windowY, workspaceH() - state.outputH);
-  applyCropWindowStyle();
-  updateFrameLabels();
+function applyStageSize() {
+  stage.style.width = `${state.pageW}px`;
+  stage.style.height = `${state.pageH}px`;
   fitStage();
+}
+
+// Start the frame at full page height (the whole page fits in it top to
+// bottom), cropped to the export aspect and centred horizontally.
+function resetFrame() {
+  const aspect = state.outputW / state.outputH;
+  let h = state.pageH;
+  let w = h * aspect;
+  if (w > state.pageW) {
+    w = state.pageW;
+    h = w / aspect;
+  }
+  state.frame = { x: (state.pageW - w) / 2, y: (state.pageH - h) / 2, w, h };
+  applyFrameStyle();
+}
+
+function applyFrameStyle() {
+  const f = state.frame;
+  for (const node of [cropBg, cropFrame]) {
+    node.style.left = `${f.x}px`;
+    node.style.top = `${f.y}px`;
+    node.style.width = `${f.w}px`;
+    node.style.height = `${f.h}px`;
+  }
+  updateFrameLabels();
 }
 
 frameSizeSelect.addEventListener("change", () => {
   const preset = FRAME_PRESETS[frameSizeSelect.value];
   state.outputW = preset.w;
   state.outputH = preset.h;
-  applyFrameSize();
+  // Keep the frame's height, swap its aspect.
+  const f = state.frame;
+  const cx = f.x + f.w / 2;
+  f.w = f.h * (state.outputW / state.outputH);
+  f.x = cx - f.w / 2;
+  applyFrameStyle();
+  rerenderForExport();
 });
 
-cropWindow.style.background = bgColorInput.value;
-applyFrameSize();
+selectModeSelect.addEventListener("change", () => {
+  state.selectMode = selectModeSelect.value;
+  try {
+    localStorage.setItem("pdfgs.selectMode", state.selectMode);
+  } catch (_) {}
+});
+try {
+  const saved = localStorage.getItem("pdfgs.selectMode");
+  if (saved === "touch" || saved === "enclose") {
+    state.selectMode = saved;
+    selectModeSelect.value = saved;
+  }
+} catch (_) {}
+
+cropBg.style.background = bgColorInput.value;
+applyStageSize();
+resetFrame();
 
 // ---------- service calls ----------
 async function api(path, opts) {
@@ -180,25 +219,19 @@ includeFullPageChk.addEventListener("change", () => {
 });
 
 bgColorInput.addEventListener("input", () => {
-  cropWindow.style.background = bgColorInput.value;
+  cropBg.style.background = bgColorInput.value;
 });
-
-function applyCropWindowStyle() {
-  cropWindow.style.left = `${state.windowX}px`;
-  cropWindow.style.top = `${state.windowY}px`;
-}
 
 cropWindowHandle.addEventListener("pointerdown", (evt) => {
   evt.stopPropagation();
   const start = stagePoint(evt);
-  const startX = state.windowX;
-  const startY = state.windowY;
+  const f0 = { ...state.frame };
   cropWindowHandle.setPointerCapture(evt.pointerId);
   function onMove(mv) {
     const p = stagePoint(mv);
-    state.windowX = Math.min(Math.max(0, startX + (p.x - start.x)), workspaceW() - state.outputW);
-    state.windowY = Math.min(Math.max(0, startY + (p.y - start.y)), workspaceH() - state.outputH);
-    applyCropWindowStyle();
+    state.frame.x = f0.x + (p.x - start.x);
+    state.frame.y = f0.y + (p.y - start.y);
+    applyFrameStyle();
   }
   function onUp() {
     window.removeEventListener("pointermove", onMove);
@@ -207,6 +240,34 @@ cropWindowHandle.addEventListener("pointerdown", (evt) => {
   window.addEventListener("pointermove", onMove);
   window.addEventListener("pointerup", onUp);
 });
+
+// Scale the frame (aspect locked) from its bottom-right corner.
+cropResizeHandle.addEventListener("pointerdown", (evt) => {
+  evt.stopPropagation();
+  const start = stagePoint(evt);
+  const f0 = { ...state.frame };
+  const aspect = state.outputW / state.outputH;
+  cropResizeHandle.setPointerCapture(evt.pointerId);
+  function onMove(mv) {
+    const p = stagePoint(mv);
+    const h = Math.max(40, f0.h + (p.y - start.y));
+    state.frame.h = h;
+    state.frame.w = h * aspect;
+    applyFrameStyle();
+  }
+  function onUp() {
+    window.removeEventListener("pointermove", onMove);
+    window.removeEventListener("pointerup", onUp);
+    rerenderForExport();
+  }
+  window.addEventListener("pointermove", onMove);
+  window.addEventListener("pointerup", onUp);
+});
+
+// A smaller frame means more export pixels per stage px; bump resolution to match.
+function rerenderForExport() {
+  state.elements.forEach((el) => renderElement(el));
+}
 
 let loadSeq = 0;
 async function loadPage(pageNum) {
@@ -225,10 +286,11 @@ async function loadPage(pageNum) {
   state.tree = data.tree;
   state.pageW = data.page.width;
   state.pageH = data.page.height;
-  applyFrameSize();
+  applyStageSize();
+  resetFrame();
 
-  // One element per top-level node of the proposed tree, placed at 1:1 on the pasteboard.
-  const frame = { ox: PASTEBOARD_MARGIN, oy: PASTEBOARD_MARGIN, sx: 1, sy: 1 };
+  // One element per top-level node of the proposed tree, placed at 1:1 on the page.
+  const frame = { ox: 0, oy: 0, sx: 1, sy: 1 };
   state.nextZ = 1;
   const created = data.tree.map((node) => createElement(node, frame, state.nextZ++));
   stageStatus.textContent = `Rendering ${created.length} elements...`;
@@ -356,8 +418,10 @@ function applyElementStyle(el) {
 }
 
 function desiredRenderScale(el) {
-  const s = Math.max(el.frame.sx, el.frame.sy);
-  return Math.min(8, Math.max(1, Math.ceil(BASE_SCALE * s * 2) / 2));
+  // Enough pixels for the export (frame region -> output size) and for the
+  // on-screen view, whichever needs more.
+  const s = Math.max(el.frame.sx, el.frame.sy) * Math.max(BASE_SCALE, exportScale());
+  return Math.min(8, Math.max(1, Math.ceil(s * 2) / 2));
 }
 
 async function renderElement(el, force = false) {
@@ -397,7 +461,7 @@ function removeElement(el) {
 
 function addFullPageLayer() {
   if (state.fullPageEl) return;
-  const el = createElement({ id: "page", unit: null, label: "Full page (background)", cls: "page", children: [] }, { ox: PASTEBOARD_MARGIN, oy: PASTEBOARD_MARGIN, sx: 1, sy: 1 }, 0, { kind: "page" });
+  const el = createElement({ id: "page", unit: null, label: "Full page (background)", cls: "page", children: [] }, { ox: 0, oy: 0, sx: 1, sy: 1 }, 0, { kind: "page" });
   el.bbox = { x0: 0, y0: 0, x1: state.pageW, y1: state.pageH };
   state.fullPageEl = el;
   applyElementStyle(el);
@@ -820,6 +884,184 @@ btnBackward.addEventListener("click", () => {
   renderLayerList();
 });
 
+// ---------- snapping, alignment guides, spacing hints ----------
+const SNAP_SCREEN_PX = 8;
+const guidesLayer = document.createElement("div");
+guidesLayer.id = "guides";
+stage.appendChild(guidesLayer);
+
+function rangesOverlap(a0, a1, b0, b1) {
+  return a0 < b1 && b0 < a1;
+}
+
+// Builds a snapper for a drag: knows the static rects (other elements, the
+// frame, the page) and, given the moving selection's proposed bounds, returns
+// the correction that lines it up plus the guides to draw.
+function makeSnapper(moving) {
+  const movingIds = new Set(moving.map((m) => m.id));
+  const others = state.elements
+    .filter((el) => el.visible && el.kind === "units" && !movingIds.has(el.id))
+    .map(elementRect)
+    .filter((r) => r.w > 0 && r.h > 0);
+  const f = state.frame;
+  const lines = {
+    x: [
+      { v: f.x, kind: "frame" },
+      { v: f.x + f.w / 2, kind: "frame-center" },
+      { v: f.x + f.w, kind: "frame" },
+      { v: 0, kind: "page" },
+      { v: state.pageW / 2, kind: "page-center" },
+      { v: state.pageW, kind: "page" },
+    ],
+    y: [
+      { v: f.y, kind: "frame" },
+      { v: f.y + f.h / 2, kind: "frame-center" },
+      { v: f.y + f.h, kind: "frame" },
+      { v: 0, kind: "page" },
+      { v: state.pageH / 2, kind: "page-center" },
+      { v: state.pageH, kind: "page" },
+    ],
+  };
+  for (const r of others) {
+    lines.x.push({ v: r.x, kind: "el" }, { v: r.x + r.w / 2, kind: "el-center" }, { v: r.x + r.w, kind: "el" });
+    lines.y.push({ v: r.y, kind: "el" }, { v: r.y + r.h / 2, kind: "el-center" }, { v: r.y + r.h, kind: "el" });
+  }
+
+  function axisSnap(axis, B) {
+    // axis "x": B.x/B.w and rect.x/rect.w; "y" likewise.
+    const pos = axis === "x" ? B.x : B.y;
+    const size = axis === "x" ? B.w : B.h;
+    const perp0 = axis === "x" ? B.y : B.x;
+    const perp1 = perp0 + (axis === "x" ? B.h : B.w);
+    const thr = SNAP_SCREEN_PX / state.uiScale;
+    const candidates = [];
+
+    // Edge / centre alignment against lines.
+    for (const t of lines[axis]) {
+      for (const [mine, label] of [
+        [pos, "start"],
+        [pos + size / 2, "center"],
+        [pos + size, "end"],
+      ]) {
+        const d = t.v - mine;
+        if (Math.abs(d) <= thr) candidates.push({ d, prio: t.kind.includes("center") ? 0 : 1, guides: [{ type: "line", axis, v: t.v, kind: t.kind }] });
+      }
+    }
+
+    // Spacing: neighbours along this axis that overlap in the perpendicular axis.
+    const neigh = others
+      .map((r) => ({
+        r,
+        start: axis === "x" ? r.x : r.y,
+        end: axis === "x" ? r.x + r.w : r.y + r.h,
+        p0: axis === "x" ? r.y : r.x,
+        p1: axis === "x" ? r.y + r.h : r.x + r.w,
+      }))
+      .filter((n) => rangesOverlap(n.p0, n.p1, perp0, perp1));
+    const before = neigh.filter((n) => n.end <= pos + size / 2).sort((a, b) => b.end - a.end);
+    const after = neigh.filter((n) => n.start >= pos + size / 2).sort((a, b) => a.start - b.start);
+    const gapGuide = (a0, a1, n, mineRect) => ({ type: "gap", axis, from: a0, to: a1, at: perpMid(n, mineRect) });
+    const perpMid = (n, mine) => {
+      const m0 = mine ? perp0 : n.p0;
+      const m1 = mine ? perp1 : n.p1;
+      const lo = Math.max(n.p0, m0);
+      const hi = Math.min(n.p1, m1);
+      return (lo + hi) / 2;
+    };
+
+    // Equal distribution between the nearest neighbour on each side.
+    if (before.length && after.length) {
+      const A = before[0];
+      const C = after[0];
+      const target = (A.end + C.start - size) / 2;
+      const d = target - pos;
+      if (Math.abs(d) <= thr) {
+        const g = target - A.end;
+        candidates.push({ d, prio: 0, guides: [gapGuide(A.end, target, A, true), gapGuide(target + size, C.start, C, true)], gap: g });
+      }
+    }
+    // Repeat an existing gap: the nearest neighbour's gap to *its* neighbour.
+    for (const [side, list] of [
+      ["before", before],
+      ["after", after],
+    ]) {
+      if (!list.length) continue;
+      const N = list[0];
+      const chain = neigh.filter((m) => m !== N && rangesOverlap(m.p0, m.p1, N.p0, N.p1));
+      const prev = side === "before" ? chain.filter((m) => m.end <= N.start).sort((a, b) => b.end - a.end)[0] : chain.filter((m) => m.start >= N.end).sort((a, b) => a.start - b.start)[0];
+      if (!prev) continue;
+      const g = side === "before" ? N.start - prev.end : prev.start - N.end;
+      if (g < 0) continue;
+      const target = side === "before" ? N.end + g : N.start - g - size;
+      const d = target - pos;
+      if (Math.abs(d) <= thr) {
+        const ref = side === "before" ? gapGuide(prev.end, N.start, N, false) : gapGuide(N.end, prev.start, N, false);
+        const mine = side === "before" ? gapGuide(N.end, target, N, true) : gapGuide(target + size, N.start, N, true);
+        candidates.push({ d, prio: 0, guides: [ref, mine], gap: g });
+      }
+    }
+
+    if (!candidates.length) return { d: 0, guides: [] };
+    candidates.sort((a, b) => Math.abs(a.d) - Math.abs(b.d) || a.prio - b.prio);
+    const best = candidates[0];
+    // Merge every candidate that lands on the same correction (e.g. centre + gap).
+    const guides = candidates.filter((c) => Math.abs(c.d - best.d) < 0.01).flatMap((c) => c.guides);
+    return { d: best.d, guides };
+  }
+
+  return {
+    snap(B) {
+      const sx = axisSnap("x", B);
+      const sy = axisSnap("y", { ...B, x: B.x + sx.d });
+      return { dx: sx.d, dy: sy.d, guides: [...sx.guides, ...sy.guides] };
+    },
+  };
+}
+
+function drawGuides(guides) {
+  guidesLayer.innerHTML = "";
+  const inv = 1 / state.uiScale;
+  for (const g of guides) {
+    if (g.type === "line") {
+      const d = document.createElement("div");
+      d.className = `guide-line ${g.kind}`;
+      if (g.axis === "x") {
+        d.style.left = `${g.v}px`;
+        d.style.top = "0";
+        d.style.height = `${state.pageH}px`;
+        d.style.width = `${inv}px`;
+      } else {
+        d.style.top = `${g.v}px`;
+        d.style.left = "0";
+        d.style.width = `${state.pageW}px`;
+        d.style.height = `${inv}px`;
+      }
+      guidesLayer.appendChild(d);
+    } else if (g.type === "gap") {
+      const len = g.to - g.from;
+      if (len <= 0) continue;
+      const d = document.createElement("div");
+      d.className = "guide-gap";
+      const label = document.createElement("span");
+      label.textContent = String(Math.round(len));
+      d.appendChild(label);
+      if (g.axis === "x") {
+        d.style.left = `${g.from}px`;
+        d.style.width = `${len}px`;
+        d.style.top = `${g.at}px`;
+        d.style.height = `${inv}px`;
+      } else {
+        d.style.top = `${g.from}px`;
+        d.style.height = `${len}px`;
+        d.style.left = `${g.at}px`;
+        d.style.width = `${inv}px`;
+        d.classList.add("vertical");
+      }
+      guidesLayer.appendChild(d);
+    }
+  }
+}
+
 // ---------- pointer interaction on the stage ----------
 function stagePoint(evt) {
   const rect = stage.getBoundingClientRect();
@@ -867,20 +1109,31 @@ function beginDrag(evt, el) {
     return;
   }
   const moving = getSelected();
-  moving.forEach(bringToFront);
   const start = stagePoint(evt);
   const startFrames = moving.map((m) => ({ el: m, ox: m.frame.ox, oy: m.frame.oy }));
+  const b0 = selectionBounds(moving);
+  const startBounds = { x: b0.minX, y: b0.minY, w: b0.maxX - b0.minX, h: b0.maxY - b0.minY };
+  const snapper = makeSnapper(moving);
   let moved = false;
   stage.setPointerCapture(evt.pointerId);
   function onMove(mv) {
     const p = stagePoint(mv);
-    const dx = p.x - start.x;
-    const dy = p.y - start.y;
+    let dx = p.x - start.x;
+    let dy = p.y - start.y;
     if (!moved && Math.hypot(dx, dy) > 2) {
       moved = true;
       moving.forEach((m) => m.dom.classList.add("dragging"));
     }
     if (!moved) return;
+    if (!mv.metaKey && !mv.ctrlKey) {
+      // Hold Cmd/Ctrl to drag freely without snapping.
+      const snapped = snapper.snap({ x: startBounds.x + dx, y: startBounds.y + dy, w: startBounds.w, h: startBounds.h });
+      dx += snapped.dx;
+      dy += snapped.dy;
+      drawGuides(snapped.guides);
+    } else {
+      drawGuides([]);
+    }
     startFrames.forEach(({ el: m, ox, oy }) => {
       m.frame.ox = ox + dx;
       m.frame.oy = oy + dy;
@@ -890,6 +1143,7 @@ function beginDrag(evt, el) {
   }
   function onUp() {
     moving.forEach((m) => m.dom.classList.remove("dragging"));
+    drawGuides([]);
     window.removeEventListener("pointermove", onMove);
     window.removeEventListener("pointerup", onUp);
     renderLayerList();
@@ -917,10 +1171,18 @@ function beginRubberBand(evt, bandStart) {
     const x0 = Math.min(bandStart.x, p.x), y0 = Math.min(bandStart.y, p.y);
     const x1 = Math.max(bandStart.x, p.x), y1 = Math.max(bandStart.y, p.y);
     if (x1 - x0 > 3 || y1 - y0 > 3) {
+      // Touch: anything the band overlaps. Enclose: only what lies fully
+      // inside it (so a big sweep doesn't grab the background). Alt inverts.
+      let mode = state.selectMode;
+      if (up.altKey) mode = mode === "touch" ? "enclose" : "touch";
       state.elements.forEach((el) => {
         if (!el.visible || el.kind === "page") return;
         const r = elementRect(el);
-        if (r.x < x1 && r.x + r.w > x0 && r.y < y1 && r.y + r.h > y0) state.selectedIds.add(el.id);
+        const hit =
+          mode === "enclose"
+            ? r.x >= x0 && r.x + r.w <= x1 && r.y >= y0 && r.y + r.h <= y1
+            : r.x < x1 && r.x + r.w > x0 && r.y < y1 && r.y + r.h > y0;
+        if (hit) state.selectedIds.add(el.id);
       });
       refreshSelectionUI();
     }
@@ -1047,14 +1309,13 @@ resetLayoutBtn.addEventListener("click", () => {
 saveLayoutBtn.addEventListener("click", () => {
   if (!state.elements.length) return;
   const data = {
-    version: 2,
+    version: 3,
     docName: state.docName,
     page: state.pageNum,
     bgColor: bgColorInput.value,
     outputW: state.outputW,
     outputH: state.outputH,
-    windowX: state.windowX,
-    windowY: state.windowY,
+    frame: state.frame,
     elements: state.elements.map((el) => ({
       kind: el.kind,
       label: el.label,
@@ -1078,7 +1339,7 @@ layoutInput.addEventListener("change", async (e) => {
   layoutInput.value = "";
   if (!file) return;
   const data = JSON.parse(await file.text());
-  if (data.version !== 2) {
+  if (data.version !== 2 && data.version !== 3) {
     alert("This layout file is from the old editor and can't be loaded here.");
     return;
   }
@@ -1090,19 +1351,27 @@ layoutInput.addEventListener("change", async (e) => {
   if (data.page !== state.pageNum) await loadPage(data.page);
   clearElements();
   bgColorInput.value = data.bgColor || "#ffffff";
-  cropWindow.style.background = bgColorInput.value;
+  cropBg.style.background = bgColorInput.value;
   if (data.outputW && data.outputH) {
     state.outputW = data.outputW;
     state.outputH = data.outputH;
     const match = Object.entries(FRAME_PRESETS).find(([, p]) => p.w === data.outputW && p.h === data.outputH);
     if (match) frameSizeSelect.value = match[0];
   }
-  state.windowX = typeof data.windowX === "number" ? data.windowX : PASTEBOARD_MARGIN;
-  state.windowY = typeof data.windowY === "number" ? data.windowY : PASTEBOARD_MARGIN;
-  applyFrameSize();
+  applyStageSize();
+  if (data.frame) {
+    state.frame = { ...data.frame };
+    applyFrameStyle();
+  } else resetFrame();
   const jobs = [];
   for (const spec of data.elements) {
-    const el = createElement(spec.node, spec.frame, spec.z, { kind: spec.kind });
+    const frame = { ...spec.frame };
+    if (data.version === 2) {
+      // v2 placed the page on a 480px pasteboard margin.
+      frame.ox -= 480;
+      frame.oy -= 480;
+    }
+    const el = createElement(spec.node, frame, spec.z, { kind: spec.kind });
     el.label = spec.label;
     el.visible = spec.visible;
     if (spec.kind === "page") {
@@ -1131,10 +1400,12 @@ exportPngBtn.addEventListener("click", () => {
   ctx.fillStyle = bgColorInput.value;
   ctx.fillRect(0, 0, state.outputW, state.outputH);
   ctx.imageSmoothingQuality = "high";
+  const k = exportScale();
+  const f = state.frame;
   const visible = state.elements.filter((el) => el.visible && el.img).sort((a, b) => a.z - b.z);
   for (const el of visible) {
     const r = elementRect(el);
-    ctx.drawImage(el.img, r.x - state.windowX, r.y - state.windowY, r.w, r.h);
+    ctx.drawImage(el.img, (r.x - f.x) * k, (r.y - f.y) * k, r.w * k, r.h * k);
   }
   out.toBlob((blob) => {
     const url = URL.createObjectURL(blob);
@@ -1151,12 +1422,16 @@ function fitStage() {
   const wrapRect = stageWrap.getBoundingClientRect();
   const availW = wrapRect.width - 40;
   const availH = wrapRect.height - 80;
-  const scale = Math.min(availW / workspaceW(), availH / workspaceH(), 1);
+  // Fill the window with the page; never blow a small page up past 2x.
+  const scale = Math.min(availW / state.pageW, availH / state.pageH, 2);
   state.uiScale = scale;
   stage.style.transform = `scale(${scale})`;
   stage.style.setProperty("--inv", String(1 / scale)); // keeps handles/outlines screen-sized
-  stageOuter.style.width = `${workspaceW() * scale}px`;
-  stageOuter.style.height = `${workspaceH() * scale}px`;
+  stageOuter.style.width = `${state.pageW * scale}px`;
+  stageOuter.style.height = `${state.pageH * scale}px`;
 }
 window.addEventListener("resize", fitStage);
 fitStage();
+
+// Debug handle (harmless in normal use): inspect state from the console.
+window.pdfgs = { state, elementRect, hitTest };

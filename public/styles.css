@@ -93,7 +93,7 @@ button:disabled {
   color: #ddd;
 }
 
-#frameSize {
+#frameSize, #selectMode {
   background: #3a3b3e;
   color: #fff;
   border: 1px solid #55565a;
@@ -255,24 +255,33 @@ input[type="color"] {
 
 #stage {
   position: relative;
-  overflow: hidden;
+  overflow: visible;
   transform-origin: top left;
   background: #babcc0;
 }
 
-#cropWindow {
+/* The export frame is two layers: a fill underneath everything, and a
+   border + outside-dimming overlay above everything, so it can never be
+   buried by an element dragged over it. */
+#cropBg {
   position: absolute;
   z-index: -1;
+  background: #ffffff;
+  pointer-events: none;
+}
+
+#cropFrame {
+  position: absolute;
+  z-index: 4000;
   border: calc(2px * var(--inv, 1)) dashed #ffcc00;
   box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.45);
-  background: #ffffff;
   pointer-events: none;
 }
 
 #cropWindowHandle {
   position: absolute;
   top: calc(-26px * var(--inv, 1));
-  left: 0;
+  left: calc(-2px * var(--inv, 1));
   background: #ffcc00;
   color: #1c1e21;
   font-size: calc(11px * var(--inv, 1));
@@ -283,6 +292,11 @@ input[type="color"] {
   user-select: none;
   white-space: nowrap;
   pointer-events: auto;
+}
+
+#cropResizeHandle {
+  pointer-events: auto;
+  background: #ffcc00;
 }
 
 .element {
@@ -459,4 +473,49 @@ input[type="color"] {
   line-height: 1;
   cursor: pointer;
   flex-shrink: 0;
+}
+
+/* ---------- guides ---------- */
+#guides {
+  position: absolute;
+  inset: 0;
+  z-index: 4500;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.guide-line {
+  position: absolute;
+  background: #ff3d9a;
+}
+
+.guide-line.frame-center,
+.guide-line.page-center {
+  background: #ff3d9a;
+  opacity: 0.9;
+}
+
+.guide-line.el,
+.guide-line.el-center {
+  background: #ff3d9a;
+  opacity: 0.7;
+}
+
+.guide-gap {
+  position: absolute;
+  background: #ff3d9a;
+}
+
+.guide-gap span {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%) scale(var(--inv, 1));
+  background: #ff3d9a;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 5px;
+  border-radius: 3px;
+  white-space: nowrap;
 }

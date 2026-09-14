@@ -43,6 +43,16 @@
       </label>
     </div>
 
+    <div class="toolbar-group">
+      <label class="color-label" title="Rubber-band selection: Touch picks anything the band overlaps; Enclose picks only what lies fully inside it. Hold Alt while dragging to use the other mode.">
+        Band select
+        <select id="selectMode">
+          <option value="touch">Touch</option>
+          <option value="enclose">Enclose</option>
+        </select>
+      </label>
+    </div>
+
     <div class="toolbar-group toolbar-group-right">
       <button id="resetLayout" title="Reset all elements back to their original page positions">Reset layout</button>
       <button id="saveLayout" title="Save current arrangement to a .json file">Save layout</button>
@@ -86,8 +96,10 @@
     <section id="stageWrap">
       <div id="stageOuter">
         <div id="stage">
-          <div id="cropWindow">
+          <div id="cropBg"></div>
+          <div id="cropFrame">
             <div id="cropWindowHandle">Export frame &mdash; drag to reposition</div>
+            <div id="cropResizeHandle" class="resize-handle" title="Drag to scale the frame"></div>
           </div>
           <div id="unitHighlight" hidden></div>
           <div id="groupBox" hidden>
