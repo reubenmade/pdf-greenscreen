@@ -1,0 +1,34 @@
+# PDF Greenscreen
+
+Turns pages of vendor-supplied report PDFs into 1080×1920 (or 1920×1080) background images for greenscreen video.
+
+## Run
+
+```
+pip3 install pymupdf flask numpy     # once
+npm start                            # python3 server/app.py -> http://localhost:5173
+```
+
+Open a PDF, click anything on the page, drag it into the export frame, export.
+
+## How it works
+
+The Python service (`server/`) slices each page's content stream into **units** — one per fill,
+image or text run — and groups them into a tree of visual objects (a tag with its text, a table
+with its rows and cells). Every unit remembers its byte span, so any subset can be rendered by
+splicing the stream (non-selected paints become no-ops) and handing the result to MuPDF with
+an alpha channel. Nothing is cropped from a composite, so there is no hole-punching and no
+pixel guessing: a cut-out has the exact outline the PDF draws.
+
+- `server/contentstream.py` — tokenizer with byte offsets
+- `server/extract.py` — unit parser (transforms, clips, nested forms, invisible-text detection), classification, text matching, auto-grouping
+- `server/render.py` — subset rendering with an LRU cache
+- `server/app.py` — Flask: `/api/open`, `/api/doc/<id>/page/<n>/analysis`, `/api/doc/<id>/page/<n>/render.png?units=1,2,3&scale=2`
+
+The browser (`public/app.js`) keeps **elements** — editable sets of units. Clicking hit-tests
+the real unit geometry (reverse paint order) and selects the element that unit belongs to. The
+selection panel lists the element's members as a checklist; untick a part to split it off, tick a
+nearby part to pull it in. Merge/Split do the same for whole elements. Elements re-render at
+the scale they're displayed at, so enlarged objects stay sharp.
+
+Layouts save as JSON (unit sets + placement) and reload against the same PDF.

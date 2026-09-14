@@ -2,9 +2,9 @@
   "name": "pdf-greenscreen",
   "version": "1.0.0",
   "private": true,
-  "description": "Local editor for turning PDF report pages into arranged 1920x1080 background images for greenscreen videos.",
+  "description": "Local editor that slices PDF pages into vector objects and arranges them into 1080x1920 greenscreen backgrounds.",
   "type": "module",
   "scripts": {
-    "start": "node server.js"
+    "start": "python3 server/app.py"
   }
 }

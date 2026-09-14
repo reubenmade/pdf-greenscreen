@@ -56,19 +56,31 @@
 
   <main id="app">
     <aside id="layers">
-      <h2>Elements</h2>
-      <p class="hint">Click to select. Shift-click to multi-select. Drag on the canvas to move. Toggle the eye to show/hide.</p>
-      <div class="layer-actions">
-        <button id="btnGroup" disabled title="Group selected elements so they move (and resize) together">Group</button>
-        <button id="btnUngroup" disabled title="Ungroup selected elements">Ungroup</button>
-      </div>
-      <div class="layer-actions">
-        <button id="btnFront" disabled title="Bring to front">Front</button>
-        <button id="btnForward" disabled title="Bring forward one step">Forward</button>
-        <button id="btnBackward" disabled title="Send backward one step">Backward</button>
-        <button id="btnBack" disabled title="Send to back">Back</button>
-      </div>
-      <div id="layerList"></div>
+      <section id="selectionPanel">
+        <h2>Selection</h2>
+        <p class="hint" id="selectionHint">Click anything on the page. The whole object it belongs to is selected; untick parts you don't want, tick nearby parts you do.</p>
+        <div id="selectionTitle" class="selection-title" hidden></div>
+        <div id="memberTree" class="member-tree"></div>
+        <div id="nearbyBlock" hidden>
+          <h3>Nearby, not included</h3>
+          <div id="nearbyList" class="member-tree"></div>
+        </div>
+      </section>
+
+      <section id="elementsPanel">
+        <h2>Elements</h2>
+        <div class="layer-actions">
+          <button id="btnGroup" disabled title="Merge the selected elements into one object">Merge</button>
+          <button id="btnUngroup" disabled title="Split the selected object into its parts">Split</button>
+        </div>
+        <div class="layer-actions">
+          <button id="btnFront" disabled title="Bring to front">Front</button>
+          <button id="btnForward" disabled title="Bring forward one step">Forward</button>
+          <button id="btnBackward" disabled title="Send backward one step">Backward</button>
+          <button id="btnBack" disabled title="Send to back">Back</button>
+        </div>
+        <div id="layerList"></div>
+      </section>
     </aside>
 
     <section id="stageWrap">
@@ -77,6 +89,7 @@
           <div id="cropWindow">
             <div id="cropWindowHandle">Export frame &mdash; drag to reposition</div>
           </div>
+          <div id="unitHighlight" hidden></div>
           <div id="groupBox" hidden>
             <div id="groupResizeHandle" class="resize-handle"></div>
           </div>
