@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>PDF Greenscreen Background Editor</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header id="toolbar">
+    <div class="toolbar-group">
+      <label class="file-btn">
+        Open PDF
+        <input type="file" id="pdfInput" accept="application/pdf" hidden />
+      </label>
+      <span id="pdfName" class="pdf-name">No PDF loaded</span>
+    </div>
+
+    <div class="toolbar-group" id="pageNav" hidden>
+      <button id="prevPage" title="Previous page">◀</button>
+      <span id="pageIndicator">Page 1 / 1</span>
+      <button id="nextPage" title="Next page">▶</button>
+    </div>
+
+    <div class="toolbar-group">
+      <label class="checkbox-label">
+        <input type="checkbox" id="includeFullPage" />
+        Add full page as background layer
+      </label>
+    </div>
+
+    <div class="toolbar-group">
+      <label class="color-label">
+        Background
+        <input type="color" id="bgColor" value="#ffffff" />
+      </label>
+    </div>
+
+    <div class="toolbar-group">
+      <label class="color-label">
+        Frame size
+        <select id="frameSize"></select>
+      </label>
+    </div>
+
+    <div class="toolbar-group toolbar-group-right">
+      <button id="resetLayout" title="Reset all elements back to their original page positions">Reset layout</button>
+      <button id="saveLayout" title="Save current arrangement to a .json file">Save layout</button>
+      <label class="file-btn secondary">
+        Load layout
+        <input type="file" id="layoutInput" accept="application/json" hidden />
+      </label>
+      <button id="exportPng" class="primary" title="Export the frame as a PNG">Export PNG</button>
+    </div>
+  </header>
+
+  <main id="app">
+    <aside id="layers">
+      <h2>Elements</h2>
+      <p class="hint">Click to select. Shift-click to multi-select. Drag on the canvas to move. Toggle the eye to show/hide.</p>
+      <div class="layer-actions">
+        <button id="btnGroup" disabled title="Group selected elements so they move (and resize) together">Group</button>
+        <button id="btnUngroup" disabled title="Ungroup selected elements">Ungroup</button>
+      </div>
+      <div class="layer-actions">
+        <button id="btnFront" disabled title="Bring to front">Front</button>
+        <button id="btnForward" disabled title="Bring forward one step">Forward</button>
+        <button id="btnBackward" disabled title="Send backward one step">Backward</button>
+        <button id="btnBack" disabled title="Send to back">Back</button>
+      </div>
+      <div id="layerList"></div>
+    </aside>
+
+    <section id="stageWrap">
+      <div id="stageOuter">
+        <div id="stage">
+          <div id="cropWindow">
+            <div id="cropWindowHandle">Export frame &mdash; drag to reposition</div>
+          </div>
+          <div id="groupBox" hidden>
+            <div id="groupResizeHandle" class="resize-handle"></div>
+          </div>
+          <div id="selectionBox" hidden></div>
+        </div>
+      </div>
+      <div class="stage-footer">
+        <span id="stageStatus">Load a PDF to get started.</span>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

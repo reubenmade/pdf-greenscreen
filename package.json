@@ -1,0 +1,10 @@
+{
+  "name": "pdf-greenscreen",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Local editor for turning PDF report pages into arranged 1920x1080 background images for greenscreen videos.",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js"
+  }
+}

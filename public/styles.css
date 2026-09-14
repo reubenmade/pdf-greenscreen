@@ -1,0 +1,344 @@
+* {
+  box-sizing: border-box;
+}
+
+html, body {
+  height: 100%;
+  margin: 0;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 14px;
+  color: #1c1e21;
+  background: #f4f5f7;
+}
+
+#toolbar {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 10px 16px;
+  background: #202124;
+  color: #fff;
+  flex-wrap: wrap;
+}
+
+.toolbar-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.toolbar-group-right {
+  margin-left: auto;
+}
+
+button {
+  background: #3a3b3e;
+  color: #fff;
+  border: 1px solid #55565a;
+  border-radius: 6px;
+  padding: 6px 12px;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+button:hover {
+  background: #4a4b4e;
+}
+
+button.primary {
+  background: #2f7d3c;
+  border-color: #2f7d3c;
+}
+
+button.primary:hover {
+  background: #37903f;
+}
+
+button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.file-btn {
+  background: #3a3b3e;
+  border: 1px solid #55565a;
+  border-radius: 6px;
+  padding: 6px 12px;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.file-btn:hover {
+  background: #4a4b4e;
+}
+
+.file-btn.secondary {
+  background: #3a3b3e;
+}
+
+.pdf-name {
+  color: #bbb;
+  font-size: 12px;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.checkbox-label, .color-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: #ddd;
+}
+
+#frameSize {
+  background: #3a3b3e;
+  color: #fff;
+  border: 1px solid #55565a;
+  border-radius: 6px;
+  padding: 5px 8px;
+  font-size: 12.5px;
+}
+
+input[type="color"] {
+  width: 32px;
+  height: 24px;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  padding: 0;
+  cursor: pointer;
+}
+
+#pageNav button {
+  padding: 4px 10px;
+}
+
+#pageIndicator {
+  font-size: 13px;
+  color: #ddd;
+}
+
+#app {
+  display: flex;
+  height: calc(100vh - 49px);
+}
+
+#layers {
+  width: 260px;
+  flex-shrink: 0;
+  background: #fff;
+  border-right: 1px solid #ddd;
+  overflow-y: auto;
+  padding: 12px;
+}
+
+#layers h2 {
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #666;
+  margin: 0 0 6px;
+}
+
+#layers .hint {
+  font-size: 11.5px;
+  color: #888;
+  line-height: 1.4;
+  margin: 0 0 12px;
+}
+
+.layer-actions {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.layer-actions button {
+  flex: 1;
+  background: #f0f1f3;
+  color: #333;
+  border: 1px solid #ddd;
+  border-radius: 5px;
+  padding: 5px 4px;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.layer-actions button:hover:not(:disabled) {
+  background: #e2e4e8;
+}
+
+.layer-actions button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.layer-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px;
+  border-radius: 6px;
+  cursor: pointer;
+  border: 1px solid transparent;
+  border-left-width: 3px;
+}
+
+.layer-row:hover {
+  background: #f0f1f3;
+}
+
+.layer-row.selected {
+  background: #e6f0ff;
+  border-color: #7fb0ff;
+}
+
+.layer-row .thumb {
+  width: 36px;
+  height: 26px;
+  object-fit: cover;
+  background: #eee;
+  border-radius: 3px;
+  border: 1px solid #ddd;
+  flex-shrink: 0;
+}
+
+.layer-row .label {
+  flex: 1;
+  font-size: 12.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.layer-row .eye {
+  flex-shrink: 0;
+  font-size: 14px;
+  opacity: 0.7;
+  background: none;
+  border: none;
+  color: inherit;
+  padding: 2px 4px;
+}
+
+.layer-row.hidden-layer {
+  opacity: 0.45;
+}
+
+#stageWrap {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  overflow: auto;
+  padding: 20px;
+  position: relative;
+}
+
+#stageOuter {
+  box-shadow: 0 4px 24px rgba(0,0,0,0.25);
+  background:
+    linear-gradient(45deg, #ccc 25%, transparent 25%),
+    linear-gradient(-45deg, #ccc 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #ccc 75%),
+    linear-gradient(-45deg, transparent 75%, #ccc 75%);
+  background-size: 20px 20px;
+  background-position: 0 0, 0 10px, 10px -10px, -10px 0px;
+}
+
+#stage {
+  position: relative;
+  overflow: hidden;
+  transform-origin: top left;
+  background: #babcc0;
+}
+
+#cropWindow {
+  position: absolute;
+  z-index: -1;
+  border: 2px dashed #ffcc00;
+  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.45);
+  background: #ffffff;
+  pointer-events: none;
+}
+
+#cropWindowHandle {
+  position: absolute;
+  top: -26px;
+  left: -2px;
+  background: #ffcc00;
+  color: #1c1e21;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 4px 9px;
+  border-radius: 5px 5px 0 0;
+  cursor: move;
+  user-select: none;
+  white-space: nowrap;
+  pointer-events: auto;
+}
+
+.element {
+  position: absolute;
+  cursor: grab;
+  outline: 2px solid transparent;
+  user-select: none;
+}
+
+.element img,
+.element canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+
+.element.selected {
+  outline: 2px solid #2f7dff;
+}
+
+.element.dragging {
+  cursor: grabbing;
+  opacity: 0.9;
+}
+
+.resize-handle {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  background: #2f7dff;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  right: -7px;
+  bottom: -7px;
+  cursor: nwse-resize;
+}
+
+#selectionBox {
+  position: absolute;
+  z-index: 5000;
+  border: 1px dashed #2f7dff;
+  background: rgba(47, 125, 255, 0.08);
+  pointer-events: none;
+}
+
+#groupBox {
+  position: absolute;
+  z-index: 5000;
+  border: 2px dashed #2f7dff;
+  pointer-events: none;
+}
+
+#groupResizeHandle {
+  pointer-events: auto;
+}
+
+.stage-footer {
+  margin-top: 10px;
+  font-size: 12px;
+  color: #666;
+}
