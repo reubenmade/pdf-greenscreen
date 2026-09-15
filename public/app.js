@@ -57,6 +57,7 @@ const includeFullPageChk = $("includeFullPage");
 const bgColorInput = $("bgColor");
 const resetLayoutBtn = $("resetLayout");
 const exportPngBtn = $("exportPng");
+const exportAllBtn = $("exportAll");
 const saveStateEl = $("saveState");
 const recentProjectsEl = $("recentProjects");
 const projectListEl = $("projectList");
@@ -712,8 +713,20 @@ function pointInPoly(poly, x, y) {
   return inside;
 }
 
+const MIN_HIT_SCREEN_PX = 10;
+
 function unitHit(u, px, py) {
   const b = u.bbox;
+  // A hairline rule is unclickable at its true thickness; give anything
+  // thinner than ~10 screen px a padded box instead of its exact path.
+  const minSize = MIN_HIT_SCREEN_PX / state.uiScale;
+  const w = b[2] - b[0];
+  const h = b[3] - b[1];
+  if (w < minSize || h < minSize) {
+    const padX = Math.max(0, (minSize - w) / 2);
+    const padY = Math.max(0, (minSize - h) / 2);
+    return px >= b[0] - padX && px <= b[2] + padX && py >= b[1] - padY && py <= b[3] + padY;
+  }
   if (px < b[0] || px > b[2] || py < b[1] || py > b[3]) return false;
   if (u.poly && u.poly.length) return pointInPoly(u.poly, px, py);
   return true;
@@ -730,6 +743,25 @@ function hitTest(p) {
     for (const id of ids) {
       const u = state.units.get(id);
       if (u && unitHit(u, px, py)) return { el, unit: u };
+    }
+  }
+  return null;
+}
+
+// Element boxes are checked before their units above, so a padded hairline
+// whose box is only 1pt tall would be skipped; run a thin-unit pass first.
+function hitTestThin(p) {
+  const minSize = MIN_HIT_SCREEN_PX / state.uiScale;
+  const els = state.elements.filter((el) => el.visible && el.kind === "units").sort((a, b) => b.z - a.z);
+  for (const el of els) {
+    const px = (p.x - el.frame.ox) / el.frame.sx;
+    const py = (p.y - el.frame.oy) / el.frame.sy;
+    for (const id of el.units) {
+      const u = state.units.get(id);
+      if (!u) continue;
+      const w = u.bbox[2] - u.bbox[0];
+      const h = u.bbox[3] - u.bbox[1];
+      if ((w < minSize || h < minSize) && unitHit(u, px, py)) return { el, unit: u };
     }
   }
   return null;
@@ -1258,7 +1290,7 @@ function stagePoint(evt) {
 stage.addEventListener("pointerdown", (evt) => {
   if (evt.button !== 0) return;
   const p = stagePoint(evt);
-  const hit = hitTest(p);
+  const hit = hitTestThin(p) || hitTest(p);
   if (hit) {
     beginDrag(evt, hit.el);
   } else {
@@ -1266,14 +1298,25 @@ stage.addEventListener("pointerdown", (evt) => {
   }
 });
 
+// Starting a band outside the page is the way to sweep a page whose
+// background covers everything (every click on it would hit something).
+stageWrap.addEventListener("pointerdown", (evt) => {
+  if (evt.button !== 0) return;
+  if (stage.contains(evt.target)) return; // the stage handles its own
+  evt.preventDefault();
+  beginRubberBand(evt, stagePoint(evt));
+});
+
 let hoverRaf = 0;
 stage.addEventListener("pointermove", (evt) => {
   if (hoverRaf) return;
   hoverRaf = requestAnimationFrame(() => {
     hoverRaf = 0;
-    const hit = hitTest(stagePoint(evt));
+    const sp = stagePoint(evt);
+    const hit = hitTestThin(sp) || hitTest(sp);
     const id = hit ? hit.el.id : null;
     if (id === state.hoverId) return;
+    // (hover uses the same thin-first order as click)
     state.hoverId = id;
     state.elements.forEach((el) => el.dom.classList.toggle("hover", el.id === id));
     stage.style.cursor = id ? "grab" : "default";
@@ -1827,10 +1870,86 @@ exportPngBtn.addEventListener("click", () => {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `${base.replace(/[\\/:*?"<>|]+/g, "_")}.png`;
+    a.download = `${safeName(base)}.png`;
     a.click();
     URL.revokeObjectURL(url);
   }, "image/png");
+});
+
+// ---------- export all screens as a zip ----------
+// PNGs are already compressed, so a "store" zip (no deflate) is all we need;
+// that's small enough to write here rather than pull in a library.
+const CRC_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    t[n] = c >>> 0;
+  }
+  return t;
+})();
+function crc32(bytes) {
+  let c = 0xffffffff;
+  for (let i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+function makeZip(files) {
+  const enc = new TextEncoder();
+  const now = new Date();
+  const dosTime = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1);
+  const dosDate = ((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
+  const parts = [];
+  const central = [];
+  let offset = 0;
+  const u32 = (v) => [v & 0xff, (v >>> 8) & 0xff, (v >>> 16) & 0xff, (v >>> 24) & 0xff];
+  const u16 = (v) => [v & 0xff, (v >>> 8) & 0xff];
+  for (const f of files) {
+    const name = enc.encode(f.name);
+    const crc = crc32(f.data);
+    const local = new Uint8Array([...u32(0x04034b50), ...u16(20), ...u16(0x800), ...u16(0), ...u16(dosTime), ...u16(dosDate), ...u32(crc), ...u32(f.data.length), ...u32(f.data.length), ...u16(name.length), ...u16(0), ...name]);
+    parts.push(local, f.data);
+    central.push(new Uint8Array([...u32(0x02014b50), ...u16(20), ...u16(20), ...u16(0x800), ...u16(0), ...u16(dosTime), ...u16(dosDate), ...u32(crc), ...u32(f.data.length), ...u32(f.data.length), ...u16(name.length), ...u16(0), ...u16(0), ...u16(0), ...u16(0), ...u32(0), ...u32(offset), ...name]));
+    offset += local.length + f.data.length;
+  }
+  const cdSize = central.reduce((n, c) => n + c.length, 0);
+  const end = new Uint8Array([...u32(0x06054b50), ...u16(0), ...u16(0), ...u16(files.length), ...u16(files.length), ...u32(cdSize), ...u32(offset), ...u16(0)]);
+  return new Blob([...parts, ...central, end], { type: "application/zip" });
+}
+
+function safeName(s) {
+  return s.replace(/[\\/:*?"<>|]+/g, "_");
+}
+
+exportAllBtn.addEventListener("click", async () => {
+  if (!state.project || !state.project.screens.length) {
+    alert("No screens to export yet.");
+    return;
+  }
+  exportAllBtn.disabled = true;
+  const prevScreen = state.activeScreenId;
+  const prevPage = state.pageNum;
+  const files = [];
+  try {
+    const screens = [...state.project.screens].sort((a, b) => a.page - b.page || a.createdAt - b.createdAt);
+    for (let i = 0; i < screens.length; i++) {
+      const sc = screens[i];
+      stageStatus.textContent = `Exporting ${i + 1} / ${screens.length}: ${sc.name}…`;
+      await loadPage(sc.page, sc.id); // renders at export resolution before resolving
+      const blob = await new Promise((r) => renderFrame(state.outputW, state.outputH).toBlob(r, "image/png"));
+      files.push({ name: `${safeName(state.project.name)} - page ${sc.page} - ${safeName(sc.name)}.png`, data: new Uint8Array(await blob.arrayBuffer()) });
+    }
+    const url = URL.createObjectURL(makeZip(files));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${safeName(state.project.name)} - screens.zip`;
+    a.click();
+    URL.revokeObjectURL(url);
+    stageStatus.textContent = `Exported ${files.length} screen${files.length === 1 ? "" : "s"}.`;
+  } finally {
+    exportAllBtn.disabled = false;
+    if (prevScreen && screenById(prevScreen)) await loadPage(screenById(prevScreen).page, prevScreen);
+    else await loadPage(prevPage);
+  }
 });
 
 // ---------- responsive stage scaling ----------
