@@ -1,0 +1,45 @@
+{
+  "match": ["stuff.co.nz"],
+  "notes": "Stuff's React app. Article wrapper is [data-testid=article-layout]; every body item is a div.free-body, so hide whole items with .free-body:has(...).",
+  "block": ["ads-api.stuff.co.nz", "stuff-adtech-sdk", "coral.coralproject"],
+  "body": "[data-testid=body-section-group-content] [data-testid=body-section-group-data-wrapper]",
+  "image": "figure[data-testid=body-image]",
+  "heroFirst": true,
+  "rules": [
+    {
+      "id": "ads", "label": "Ads & sponsored", "default": true,
+      "hide": [
+        "[data-testid=article-banner-ad]", "[data-testid=right-rail-ad]", "[data-testid=ad-slot-container]",
+        "[data-testid=ad-slot]", "#oli-ad-container", "[id^=google_ads_iframe]", "[id^=tbla-]",
+        "[data-testid=taboola-widget]", "[data-testid=bottom-container-property-widget-wrapper]",
+        "#ksc-in-x", "#ksc-in-ct"
+      ]
+    },
+    {
+      "id": "piano", "label": "Read-more / paywall / newsletter", "default": true,
+      "hide": [
+        "#piano-article-readmore", "#piano-article-newsletter", "#piano-article-loginwall",
+        "#piano-article-overlay-rego", "#piano-article-overlay-supporter", "#piano-article-end",
+        "[data-testid=premium-wall]", "[data-testid=premium-wall-fade]", ".tp-modal", ".tp-backdrop",
+        "[data-testid=drawer-content]"
+      ]
+    },
+    { "id": "video", "label": "Pinned video", "default": true, "hide": [".free-body:has(.global-video-player)"] },
+    {
+      "id": "google", "label": "'Prefer us on Google' badge", "default": true,
+      "hide": [".free-body:has([data-testid=body-cta])", "a[href*='google.com/preferences/source']"]
+    },
+    {
+      "id": "buttons", "label": "Summary / comments buttons", "default": true,
+      "hide": [".free-body:has([data-testid=body-summary-button-wrapper])", "[data-testid=comment-button]"]
+    },
+    {
+      "id": "breaking", "label": "Breaking / live tag", "default": true,
+      "hide": ["[data-testid*=breaking]", "[data-testid=article-label]", "[class*=breaking]"],
+      "hideText": ["breaking", "breaking news", "live", "updated", "exclusive"],
+      "hideTextWithin": "[data-testid=article-header]"
+    },
+    { "id": "share", "label": "Share button in byline", "default": false, "hide": ["[data-testid=copy-link-button]"] },
+    { "id": "nav", "label": "Section nav bar", "default": false, "hide": ["[data-testid=navbar]"] }
+  ]
+}

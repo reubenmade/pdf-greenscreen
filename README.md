@@ -5,7 +5,7 @@ Turns pages of vendor-supplied report PDFs into 1080×1920 (or 1920×1080) backg
 ## Run
 
 ```
-pip3 install pymupdf flask numpy     # once
+pip3 install pymupdf flask numpy playwright && python3 -m playwright install chromium   # once
 npm start                            # python3 server/app.py -> http://localhost:5173
 ```
 
@@ -46,3 +46,24 @@ any number of screens, listed in the right sidebar with thumbnails. New screen s
 composition from the page's original layout; Duplicate copies the current one. Undo/redo
 (⌘Z / ⇧⌘Z) or click a step to jump there. Saves happen automatically; reopen projects from the
 list when nothing is loaded.
+
+Utilities are tabs across the top of every page (`public/nav.js` lists them).
+
+## Article shot (`/article`)
+
+Clean, phone-style screenshots of news articles for greenscreen backgrounds — the article's own
+hierarchy (masthead, section, headline, byline, hero image) with the cruft stripped. Paste a URL;
+the page loads in headless Chromium at 432 CSS px wide with a 2.5× device scale (so the viewport
+is exactly 1080×1920), ad/tracker/paywall requests are blocked, a per-site **recipe** hides the
+rest, and the viewport is shot as PNG. Save PNG writes to `projects/article-shots/` and downloads.
+
+- Recipes are JSON files in `recipes/` (one per site, `generic.json` as fallback; format and
+  editing workflow in `recipes/README.md`). Each is a list of named rules — hide-by-selector,
+  hide-by-text or raw CSS — that the panel exposes as checkboxes, plus the article-body and
+  body-image selectors. They hot-reload: edit, then tweak anything or hit ↻ Re-apply.
+  `python3 server/articleshot.py outline URL` prints the page's element outline for finding selectors.
+- **Hero image**: click any body image to move it into the hero slot; on Stuff the first body
+  image is promoted automatically when the article opens with a pinned video.
+- **Scroll** offsets the viewport (sticky headers behave as on a phone); **Width** changes the
+  phone's CSS width (narrower = bigger type) and reloads.
+- The page stays open in a session for 15 minutes so tweaks re-shoot in ~0.3 s.

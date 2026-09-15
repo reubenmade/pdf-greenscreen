@@ -1,0 +1,35 @@
+{
+  "match": [],
+  "notes": "Fallback for sites without their own file. Broad class/id substring matches; make a site file when these miss or over-hide.",
+  "block": [],
+  "body": "article, main",
+  "image": "figure, img",
+  "heroFirst": false,
+  "rules": [
+    {
+      "id": "ads", "label": "Ads & sponsored", "default": true,
+      "hide": [
+        "[id^=google_ads_iframe]", "[id^=div-gpt-ad]", "[class*=ad-slot]", "[class*=adSlot]",
+        "[data-testid*=ad-slot]", "[data-testid*=-ad]", "[class*=advert]", "[class*=Advert]",
+        ".ad-container", ".ad-wrapper", "ins.adsbygoogle", "[id*=taboola]", "[class*=taboola]",
+        "[id*=outbrain]", ".OUTBRAIN", "[class*=sponsored]", "[id^=oli-ad]"
+      ]
+    },
+    {
+      "id": "consent", "label": "Cookie / consent / signup", "default": true,
+      "hide": [
+        "[id*=cookie]", "[class*=cookie]", "[id*=consent]", "[class*=consent]", "#onetrust-consent-sdk",
+        ".fc-consent-root", "[id^=piano-]", "[class*=paywall]", "[class*=newsletter]",
+        "[id*=newsletter]", "[class*=subscribe-]", "[class*=login-wall]", "[id^=ksc-]"
+      ]
+    },
+    {
+      "id": "social", "label": "Share / comments", "default": true,
+      "hide": ["[class*=share]", "[data-testid*=share]", "[class*=comment]", "[id*=comment]"]
+    },
+    {
+      "id": "video", "label": "Video players", "default": true,
+      "hide": ["video-js", ".video-js", "[class*=video-player]", "[class*=videoPlayer]", "iframe[src*=youtube]"]
+    }
+  ]
+}

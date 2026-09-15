@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Article Shot</title>
+  <link rel="stylesheet" href="styles.css" />
+  <style>
+    #urlForm { display: flex; gap: 8px; flex: 1; min-width: 320px; }
+    #url { flex: 1; padding: 6px 10px; border-radius: 6px; border: 1px solid #55565a; background: #2b2c2f; color: #fff; font-size: 13px; }
+    #status { font-size: 12px; color: #bbb; min-width: 160px; }
+    #status.error { color: #ff8a80; }
+    #main { display: flex; flex: 1; min-height: 0; }
+    #stage { flex: 1; display: flex; align-items: flex-start; justify-content: center; padding: 20px; overflow: auto; background: #2a2b2e; }
+    #preview { max-height: calc(100vh - 128px); background: #fff; box-shadow: 0 6px 30px rgba(0,0,0,.5); opacity: 1; transition: opacity .15s; }
+    #preview.busy { opacity: .5; }
+    #preview:not([src]) { display: none; }
+    #panel { width: 340px; background: #fff; border-left: 1px solid #ddd; padding: 14px; overflow: auto; display: flex; flex-direction: column; gap: 18px; }
+    #panel[hidden] { display: none; }
+    #panel h3 { margin: 0 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: #666; }
+    .rule { display: flex; align-items: center; gap: 8px; padding: 3px 0; font-size: 13px; }
+    #images { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    #images figure { margin: 0; cursor: pointer; border: 2px solid transparent; border-radius: 6px; overflow: hidden; }
+    #images figure.selected { border-color: #2f7d3c; }
+    #images figure img { width: 100%; aspect-ratio: 3/2; object-fit: cover; display: block; }
+    #images figcaption { font-size: 10px; color: #555; padding: 3px 4px; line-height: 1.25; max-height: 2.5em; overflow: hidden; }
+    #images figure.none { display: flex; align-items: center; justify-content: center; background: #eee; font-size: 11px; color: #666; aspect-ratio: 3/2; }
+    .row { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+    .row input[type=number] { width: 80px; padding: 4px 6px; border: 1px solid #ccc; border-radius: 4px; }
+    .row input[type=range] { flex: 1; }
+    .row button { background: #f0f0f0; color: #222; border-color: #ccc; padding: 4px 10px; }
+    .row button:hover { background: #e4e4e4; }
+    .hint { font-size: 11px; color: #777; margin-top: 4px; }
+    #actions { margin-top: auto; display: flex; gap: 8px; }
+    #actions button { flex: 1; }
+    #empty { color: #999; align-self: center; text-align: center; max-width: 380px; line-height: 1.5; }
+  </style>
+</head>
+<body>
+  <script src="nav.js"></script>
+  <header id="toolbar">
+    <form id="urlForm" class="toolbar-group">
+      <input id="url" type="url" placeholder="Paste an article URL…" required />
+      <button type="submit" class="primary" id="loadBtn">Load</button>
+    </form>
+    <div class="toolbar-group"><span id="status"></span></div>
+  </header>
+
+  <div id="main">
+    <div id="stage">
+      <p id="empty">Paste an article URL above. The page is loaded at phone width in a headless browser,
+        the site's cruft is stripped with a per-site recipe, and the top of the article is shot at 1080×1920.</p>
+      <img id="preview" alt="" />
+    </div>
+
+    <aside id="panel" hidden>
+      <section>
+        <h3>Recipe <span id="recipeName"></span></h3>
+        <div id="rules"></div>
+        <div class="row" style="margin-top:8px"><button id="reapplyBtn" type="button" title="Re-read recipes/*.json and re-apply">↻ Re-apply recipe</button></div>
+        <p class="hint">Recipes are JSON files in <code>recipes/</code>; edits apply on the next tweak or re-apply.</p>
+      </section>
+
+      <section>
+        <h3>Hero image</h3>
+        <div id="images"></div>
+        <p class="hint">Click a body image to move it into the hero slot (where the pinned video was). Auto-promotes the first image when the article opens with a video.</p>
+      </section>
+
+      <section>
+        <h3>Scroll</h3>
+        <div class="row">
+          <input type="range" id="offsetRange" min="0" max="2000" step="4" value="0" />
+          <input type="number" id="offset" min="0" step="4" value="0" />
+          <span>px</span>
+        </div>
+        <p class="hint">Viewport offset in CSS px (432 wide → 1080 output). Sticky header stays put, like on a phone.</p>
+      </section>
+
+      <section>
+        <h3>Viewport</h3>
+        <div class="row">
+          <label>Width <input type="number" id="vw" value="432" min="320" max="800" step="1" /></label>
+          <button id="reloadBtn" type="button">Reload</button>
+        </div>
+        <p class="hint">CSS width of the phone. Output is always 1080×1920; narrower = bigger text.</p>
+      </section>
+
+      <div id="actions">
+        <button id="saveBtn" class="primary" type="button">Save PNG</button>
+      </div>
+    </aside>
+  </div>
+
+  <script src="article.js"></script>
+</body>
+</html>

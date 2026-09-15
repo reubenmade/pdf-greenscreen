@@ -191,6 +191,74 @@ def render(doc_id, pno):
     return resp
 
 
+# ---------- article shots: clean phone-sized screenshots of news articles (server/articleshot.py) ----------
+from articleshot import Shooter, slug  # noqa: E402
+
+_shooter = Shooter()
+SHOTS_DIR = os.path.join(PROJECTS_DIR, "article-shots")
+
+
+@app.get("/article")
+def article_page():
+    return send_from_directory(PUBLIC, "article.html")
+
+
+@app.post("/api/article/open")
+def article_open():
+    body = request.get_json(force=True)
+    url = (body.get("url") or "").strip()
+    if not url.startswith("http"):
+        abort(400, "url required")
+    try:
+        info = _shooter.open(url, width=body.get("width", 432), height=body.get("height", 768),
+                             dpr=body.get("dpr", 2.5), wait_ms=body.get("wait", 4000))
+    except Exception as e:  # playwright errors are long; keep the first line
+        abort(502, str(e).splitlines()[0])
+    return jsonify(info)
+
+
+@app.post("/api/article/<sid>/update")
+def article_update(sid):
+    body = request.get_json(force=True)
+    try:
+        info = _shooter.update(sid, enabled=body.get("enabled"), hero=body.get("hero"), offset=body.get("offset"))
+    except KeyError as e:
+        abort(410, str(e))
+    return jsonify(info)
+
+
+@app.get("/api/article/<sid>/shot.png")
+def article_shot(sid):
+    offset = request.args.get("offset")
+    try:
+        png = _shooter.shot(sid, offset=None if offset is None else int(float(offset)))
+    except KeyError as e:
+        abort(410, str(e))
+    if request.args.get("save"):
+        os.makedirs(SHOTS_DIR, exist_ok=True)
+        name = f"{time.strftime('%Y%m%d-%H%M%S')}-{slug(request.args.get('title'))}.png"
+        with open(os.path.join(SHOTS_DIR, name), "wb") as f:
+            f.write(png)
+    resp = Response(png, mimetype="image/png")
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@app.get("/api/article/<sid>/outline")
+def article_outline(sid):
+    try:
+        text = _shooter.outline(sid, top=int(request.args.get("top", 2000)))
+    except KeyError as e:
+        abort(410, str(e))
+    return Response(text, mimetype="text/plain")
+
+
+@app.route("/api/article/<sid>", methods=["DELETE", "POST"])  # POST so sendBeacon can close on unload
+def article_close(sid):
+    _shooter.close(sid)
+    return jsonify(ok=True)
+
+
 if __name__ == "__main__":
     print(f"PDF Greenscreen editor running at http://localhost:{PORT}")
     app.run(host="127.0.0.1", port=PORT, threaded=True, debug=False)
