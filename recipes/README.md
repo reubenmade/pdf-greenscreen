@@ -55,4 +55,5 @@ its spacing goes too.
 | file | status |
 |------|--------|
 | `stuff.co.nz.json` | Ads, Piano read-more/paywall/newsletter, pinned Brightcove video, "Prefer us on Google" badge, Summary/Comments buttons, breaking/live tag (by text). Hero auto-promoted when the body opens with a video. |
+| `thespinoff.co.nz.json` | Support/sign-in banner, header ad, Share button. Off by default: 'Made possible by' sponsor, reading-progress bar, section nav. Hero image is already first; body images promotable. |
 | `generic.json` | Substring matches for ads / consent / share / video. Worked unchanged on rnz.co.nz. |

@@ -1,0 +1,69 @@
+{
+  "match": [
+    "thespinoff.co.nz"
+  ],
+  "notes": "Next.js. Header: .orange-top-banner holds the Support button and login icon. Article header (.layout-article-header) already has a hero image; body is .article-content with images in .regular-image-wrapper. Share button is section.shareButton (mobile) / .socialButtonsList.",
+  "block": [],
+  "body": ".article-content",
+  "image": ".article-content .regular-image-wrapper",
+  "heroFirst": false,
+  "rules": [
+    {
+      "id": "banner",
+      "label": "Support / sign-in banner",
+      "default": true,
+      "hide": [
+        ".orange-top-banner",
+        ".support-spinoff-btn",
+        ".login-btn",
+        ".mobileSpecialEvent"
+      ]
+    },
+    {
+      "id": "ads",
+      "label": "Ads",
+      "default": true,
+      "hide": [
+        "#header-ad-section",
+        "section.block.ad",
+        "[id^=spinoff_unit_]",
+        ".ad-header",
+        ".ad-footer",
+        "[class*=ad-slot]"
+      ]
+    },
+    {
+      "id": "share",
+      "label": "Share buttons",
+      "default": true,
+      "hide": [
+        ".shareButton",
+        ".socialButtonsList"
+      ]
+    },
+    {
+      "id": "sponsor",
+      "label": "'Made possible by' sponsor",
+      "default": false,
+      "hide": [
+        ".sponsor"
+      ]
+    },
+    {
+      "id": "progress",
+      "label": "Reading progress bar",
+      "default": false,
+      "hide": [
+        ".reading-progress-container"
+      ]
+    },
+    {
+      "id": "nav",
+      "label": "Section nav",
+      "default": false,
+      "hide": [
+        ".row.navigation"
+      ]
+    }
+  ]
+}
