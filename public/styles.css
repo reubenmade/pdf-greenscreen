@@ -663,3 +663,24 @@ input[type="color"] {
 .step-row:hover { background: #f0f1f3; }
 .step-row.current { background: #e6f0ff; font-weight: 600; }
 .step-row.future { color: #aaa; }
+
+.guide-size {
+  position: absolute;
+  border: 1px solid #ff3d9a;
+  box-shadow: 0 0 0 calc(2px * var(--inv, 1)) rgba(255, 61, 154, 0.25);
+}
+
+.guide-size span {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform: translateY(-100%) scale(var(--inv, 1));
+  transform-origin: bottom left;
+  background: #ff3d9a;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 5px;
+  border-radius: 3px 3px 0 0;
+  white-space: nowrap;
+}

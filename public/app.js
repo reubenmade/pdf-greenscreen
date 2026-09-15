@@ -938,16 +938,24 @@ groupResizeHandle.addEventListener("pointerdown", (evt) => {
   const startH = maxY - minY;
   const start = stagePoint(evt);
   const startRects = sel.map((e) => ({ el: e, ...elementRect(e) }));
+  const snapper = makeSnapper(sel);
   groupResizeHandle.setPointerCapture(evt.pointerId);
   function onMove(mv) {
     const p = stagePoint(mv);
     let newW = Math.max(8, startW + (p.x - start.x));
     let newH = Math.max(8, startH + (p.y - start.y));
-    if (!mv.shiftKey) {
+    const lock = !mv.shiftKey;
+    if (lock) {
       const s = Math.max(newW / startW, newH / startH);
       newW = startW * s;
       newH = startH * s;
     }
+    if (!mv.metaKey && !mv.ctrlKey) {
+      const snapped = snapper.snapResize({ x: minX, y: minY, w: startW, h: startH }, newW, newH, lock);
+      newW = snapped.w;
+      newH = snapped.h;
+      drawGuides(snapped.guides);
+    } else drawGuides([]);
     const scaleX = newW / startW;
     const scaleY = newH / startH;
     startRects.forEach(({ el, x, y, w, h }) => {
@@ -957,6 +965,7 @@ groupResizeHandle.addEventListener("pointerdown", (evt) => {
     updateGroupOverlay();
   }
   function onUp() {
+    drawGuides([]);
     window.removeEventListener("pointermove", onMove);
     window.removeEventListener("pointerup", onUp);
     sel.forEach((el) => renderElement(el));
@@ -1135,11 +1144,49 @@ function makeSnapper(moving) {
     return { d: best.d, guides };
   }
 
+  // Resizing from the bottom-right corner: the right/bottom edges snap to
+  // lines, and the width/height snap to match another element's size.
+  function resizeAxis(axis, r0, newSize) {
+    const thr = SNAP_SCREEN_PX / state.uiScale;
+    const origin = axis === "x" ? r0.x : r0.y;
+    const candidates = [];
+    for (const t of lines[axis]) {
+      const d = t.v - (origin + newSize);
+      if (Math.abs(d) <= thr) candidates.push({ d, prio: 1, guides: [{ type: "line", axis, v: t.v, kind: t.kind }] });
+    }
+    for (const o of others) {
+      const size = axis === "x" ? o.w : o.h;
+      const d = size - newSize;
+      if (Math.abs(d) <= thr) candidates.push({ d, prio: 0, guides: [{ type: "size", rect: o, axis }] });
+    }
+    if (!candidates.length) return null;
+    candidates.sort((a, b) => Math.abs(a.d) - Math.abs(b.d) || a.prio - b.prio);
+    const best = candidates[0];
+    return { d: best.d, guides: candidates.filter((c) => Math.abs(c.d - best.d) < 0.01).flatMap((c) => c.guides) };
+  }
+
   return {
     snap(B) {
       const sx = axisSnap("x", B);
       const sy = axisSnap("y", { ...B, x: B.x + sx.d });
       return { dx: sx.d, dy: sy.d, guides: [...sx.guides, ...sy.guides] };
+    },
+    snapResize(r0, newW, newH, lockAspect) {
+      const sx = resizeAxis("x", r0, newW);
+      const sy = resizeAxis("y", r0, newH);
+      if (lockAspect) {
+        // One axis decides; the other follows the aspect ratio.
+        const aspect = newW / newH;
+        const pick = sx && (!sy || Math.abs(sx.d) <= Math.abs(sy.d) * aspect) ? "x" : sy ? "y" : null;
+        if (pick === "x") return { w: newW + sx.d, h: (newW + sx.d) / aspect, guides: sx.guides };
+        if (pick === "y") return { w: (newH + sy.d) * aspect, h: newH + sy.d, guides: sy.guides };
+        return { w: newW, h: newH, guides: [] };
+      }
+      return {
+        w: newW + (sx ? sx.d : 0),
+        h: newH + (sy ? sy.d : 0),
+        guides: [...(sx ? sx.guides : []), ...(sy ? sy.guides : [])],
+      };
     },
   };
 }
@@ -1162,6 +1209,18 @@ function drawGuides(guides) {
         d.style.width = `${state.pageW}px`;
         d.style.height = `${inv}px`;
       }
+      guidesLayer.appendChild(d);
+    } else if (g.type === "size") {
+      const d = document.createElement("div");
+      d.className = "guide-size";
+      d.style.left = `${g.rect.x}px`;
+      d.style.top = `${g.rect.y}px`;
+      d.style.width = `${g.rect.w}px`;
+      d.style.height = `${g.rect.h}px`;
+      d.style.borderWidth = `${inv}px`;
+      const label = document.createElement("span");
+      label.textContent = g.axis === "x" ? `same width · ${Math.round(g.rect.w)}` : `same height · ${Math.round(g.rect.h)}`;
+      d.appendChild(label);
       guidesLayer.appendChild(d);
     } else if (g.type === "gap") {
       const len = g.to - g.from;
@@ -1327,16 +1386,25 @@ function attachResizeHandlers(el) {
     const start = stagePoint(evt);
     const r0 = elementRect(el);
     const aspect = r0.w / r0.h;
+    const snapper = makeSnapper([el]);
     el.handle.setPointerCapture(evt.pointerId);
     function onMove(mv) {
       const p = stagePoint(mv);
       let newW = Math.max(8, r0.w + (p.x - start.x));
       let newH = Math.max(8, r0.h + (p.y - start.y));
-      if (!mv.shiftKey) newH = newW / aspect; // hold shift to stretch freely
+      const lock = !mv.shiftKey; // hold shift to stretch freely
+      if (lock) newH = newW / aspect;
+      if (!mv.metaKey && !mv.ctrlKey) {
+        const snapped = snapper.snapResize(r0, newW, newH, lock);
+        newW = snapped.w;
+        newH = snapped.h;
+        drawGuides(snapped.guides);
+      } else drawGuides([]);
       setElementRect(el, r0.x, r0.y, newW, newH);
       applyElementStyle(el);
     }
     function onUp() {
+      drawGuides([]);
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
       renderElement(el); // re-render crisp at the new scale
